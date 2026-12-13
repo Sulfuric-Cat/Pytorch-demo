@@ -12,6 +12,7 @@ object and the page it lives on. This tool downloads those inventories and:
 Usage:
     uv run python tools/audit_api.py                 # summary + rewrite doc_links.json
     uv run python tools/audit_api.py --gaps torch    # documented but not yet declared
+    uv run python tools/audit_api.py --list torch.fft  # documented names under a prefix
     uv run python tools/audit_api.py --check         # exit 1 if a listed API does not exist
 
 Needs network access for the first run; inventories are cached in .cache/inventories.
@@ -127,7 +128,21 @@ def main() -> int:
         "--check", action="store_true", help="only verify listed APIs; do not write files"
     )
     parser.add_argument("--refresh", action="store_true", help="download the inventories again")
+    parser.add_argument("--list", metavar="PREFIX", help="list documented names under a prefix")
     args = parser.parse_args()
+
+    if args.list:
+        # Works without importing any topic: handy while topics are being written.
+        inventory = load_inventory(args.list.split(".")[0], args.refresh)
+        names = sorted(
+            name
+            for name, (role, _url) in inventory.items()
+            if (name == args.list or name.startswith(args.list + ".")) and role != "py:module"
+        )
+        for name in names:
+            print(f"{inventory[name][0][3:]:10} {name}")
+        print(f"{len(names)} documented names under {args.list}", file=sys.stderr)
+        return 0
 
     sys.path.insert(0, str(ROOT / "src"))
     from torch_tour import registry

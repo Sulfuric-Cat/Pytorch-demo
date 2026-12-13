@@ -14,8 +14,16 @@ import pytest
 from torch_tour import registry
 from torch_tour.env import Unavailable, missing
 
+# Demos marked slow=True (training runs, compilation, process launches) get more time.
+SLOW_TIMEOUT = 600
+
 CASES = [
-    pytest.param(entry, fn, id=f"{entry.topic.id}::{fn.__name__}")
+    pytest.param(
+        entry,
+        fn,
+        id=f"{entry.topic.id}::{fn.__name__}",
+        marks=[pytest.mark.timeout(SLOW_TIMEOUT)] if fn.__demo__.slow else [],
+    )
     for entry in registry.all_topics()
     for fn in entry.demos()
 ]

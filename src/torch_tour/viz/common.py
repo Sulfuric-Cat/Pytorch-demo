@@ -1,4 +1,4 @@
-"""Turn demo results into figures and diagrams.
+"""Figures and diagrams used by many topics.
 
 Everything here returns plain objects (a matplotlib `Figure`, or mermaid text),
 never touches global pyplot state and never imports marimo. That keeps the
@@ -17,13 +17,13 @@ from matplotlib.figure import Figure
 PALETTE = ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#F0E442", "#999999"]
 
 
-def _figure(width: float = 6.0, height: float = 3.6) -> Figure:
+def new_figure(width: float = 6.0, height: float = 3.6) -> Figure:
     # Figure() instead of plt.figure(): no global registry, so nothing leaks
     # between reactive re-runs and no GUI backend is ever needed.
     return Figure(figsize=(width, height), layout="constrained")
 
 
-def _to_numpy(t: torch.Tensor):
+def to_numpy(t: torch.Tensor):
     return t.detach().to("cpu", torch.float64 if not t.is_complex() else t.dtype).numpy()
 
 
@@ -40,9 +40,9 @@ def tensor_heatmap(
         t = t.unsqueeze(0)
     elif t.ndim > 2:
         t = t.reshape(-1, t.shape[-1])
-    data = _to_numpy(t.to(torch.float64))
+    data = to_numpy(t.to(torch.float64))
     rows, cols = data.shape
-    fig = _figure(min(1.0 + 0.6 * cols, 9.0), min(0.9 + 0.5 * rows, 6.0))
+    fig = new_figure(min(1.0 + 0.6 * cols, 9.0), min(0.9 + 0.5 * rows, 6.0))
     ax = fig.subplots()
     image = ax.imshow(data, cmap=cmap, aspect="auto")
     if annotate is None:
@@ -80,7 +80,7 @@ def heatmap_grid(tensors: Mapping[str, torch.Tensor], columns: int = 4) -> Figur
     """
     names = list(tensors)
     rows = -(-len(names) // columns)
-    fig = _figure(2.6 * columns, 1.9 * rows)
+    fig = new_figure(2.6 * columns, 1.9 * rows)
     axes = fig.subplots(rows, columns, squeeze=False)
     for ax in axes.flat:
         ax.axis("off")
@@ -89,7 +89,7 @@ def heatmap_grid(tensors: Mapping[str, torch.Tensor], columns: int = 4) -> Figur
         if t.is_complex():
             t = t.abs()
         t = t.reshape(1, -1) if t.ndim <= 1 else t.reshape(-1, t.shape[-1])
-        data = _to_numpy(t.to(torch.float64))
+        data = to_numpy(t.to(torch.float64))
         low, high = min(0.0, float(data.min())), max(1.0, float(data.max()))
         ax.imshow(data, cmap="viridis", aspect="auto", vmin=low, vmax=high)
         if data.size <= 36:
@@ -128,7 +128,7 @@ def category_matrix(
     categories = sorted({cell for row in labels for cell in row})
     index = {c: i for i, c in enumerate(categories)}
     n_rows, n_cols = len(row_names), len(col_names)
-    fig = _figure(1.4 + 0.75 * n_cols, 1.0 + 0.42 * n_rows)
+    fig = new_figure(1.4 + 0.75 * n_cols, 1.0 + 0.42 * n_rows)
     ax = fig.subplots()
     for r in range(n_rows):
         for c in range(n_cols):
@@ -162,7 +162,7 @@ def line_chart(
     logy: bool = False,
 ) -> Figure:
     """One or more curves over a shared x axis: loss, accuracy, learning rate."""
-    fig = _figure()
+    fig = new_figure()
     ax = fig.subplots()
     for i, (name, values) in enumerate(series.items()):
         xs = x if x is not None else range(1, len(values) + 1)
@@ -195,7 +195,7 @@ def bar_chart(
 ) -> Figure:
     """A few named numbers side by side, for before/after comparisons."""
     names, heights = list(values), [float(v) for v in values.values()]
-    fig = _figure(
+    fig = new_figure(
         max(3.5, 0.9 * len(names) + 1.5) if not horizontal else 6.0,
         3.2 if not horizontal else 0.4 * len(names) + 1.2,
     )
@@ -233,7 +233,7 @@ def decision_boundary(
     predicted = model(grid.to(device)).argmax(dim=-1).reshape(resolution, resolution).T.cpu()
     model.train(was_training)
 
-    fig = _figure(4.8, 4.0)
+    fig = new_figure(4.8, 4.0)
     ax = fig.subplots()
     classes = int(max(int(predicted.max()), int(y.max()))) + 1
     from matplotlib.colors import ListedColormap
@@ -275,7 +275,7 @@ def image_grid(
     n = imgs.shape[0]
     columns = min(columns, n)
     rows = -(-n // columns)
-    fig = _figure(1.2 * columns, 1.2 * rows + (0.2 if titles else 0))
+    fig = new_figure(1.2 * columns, 1.2 * rows + (0.2 if titles else 0))
     axes = fig.subplots(rows, columns, squeeze=False)
     for ax in axes.flat:
         ax.axis("off")

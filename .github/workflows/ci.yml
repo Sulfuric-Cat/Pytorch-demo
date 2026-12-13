@@ -1,0 +1,26 @@
+# Runs the smoke tests on Linux and on native Windows (PowerShell, no WSL).
+# The project is developed on Linux, so this job is what exercises Windows.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      # CPU builds of torch and every ecosystem library that has wheels for the platform.
+      - run: uv sync --extra cpu --extra all
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      # -ra prints the reason for every skipped demo (missing compiler, FFmpeg, Linux-only library).
+      - run: uv run pytest -ra

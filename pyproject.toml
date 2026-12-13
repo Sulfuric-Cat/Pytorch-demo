@@ -1,0 +1,157 @@
+[project]
+name = "torch-tour"
+version = "0.1.0"
+description = "A study app that shows every non-deprecated feature of PyTorch and its official ecosystem as readable code next to visual output."
+readme = "README.md"
+# torch 2.15 needs >=3.11 and numpy 2.5 needs >=3.12. 3.14 is left out because
+# executorch's coremltools dependency has no 3.14 wheels yet.
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "torch==2.15.0",
+    "numpy>=2.1",
+    "matplotlib>=3.10",
+    # torch.utils.tensorboard is part of core torch but needs this package at runtime.
+    "tensorboard==2.22.0",
+]
+
+# One concern per extra, so any one can be installed alone:
+#   uv sync --extra cpu --extra vision
+[project.optional-dependencies]
+# --- which torch build (mutually exclusive, see [tool.uv] conflicts) ---------
+# Each of these really only selects torch. The other lines never install
+# anything (their marker is always false): uv only lets [tool.uv.sources] route
+# a package to an index "when extra X is active" if the package is named in
+# extra X. Listing them here is what makes `--extra cpu --extra vision` fetch
+# the +cpu build of torchvision.
+cpu = [
+    "torch==2.15.0",
+    "torchvision==0.29.2; python_version < '0'",
+    "torchaudio==2.11.1; python_version < '0'",
+    "torchcodec==1.0.0; python_version < '0'",
+    "executorch==1.6.0; python_version < '0'",
+    "torchrec==1.10.0; python_version < '0'",
+    "fbgemm-gpu==1.10.0; python_version < '0'",
+]
+cuda = [
+    "torch==2.15.0",
+    "torchvision==0.29.2; python_version < '0'",
+    "torchaudio==2.11.1; python_version < '0'",
+    "torchcodec==1.0.0; python_version < '0'",
+    "executorch==1.6.0; python_version < '0'",
+    "torchrec==1.10.0; python_version < '0'",
+    "fbgemm-gpu==1.10.0; python_version < '0'",
+]
+# --- ecosystem libraries ----------------------------------------------------
+vision = ["torchvision==0.29.2"]
+audio = ["torchaudio==2.11.1"]
+codec = ["torchcodec==1.0.0"]
+data = ["torchdata==0.11.0"]
+ao = ["torchao==0.18.0"]
+tensordict = ["tensordict==0.15.7"]
+rl = ["torchrl==0.15.0", "tensordict==0.15.7"]
+# fbgemm-gpu (torchrec's backend) only ships Linux wheels.
+rec = [
+    "torchrec==1.10.0; sys_platform == 'linux'",
+    "fbgemm-gpu==1.10.0; sys_platform == 'linux'",
+]
+executorch = ["executorch==1.6.0"]
+captum = ["captum==0.9.0"]
+opacus = ["opacus==1.6.0"]
+# --- optional concerns of core topics ----------------------------------------
+onnx = ["onnx>=1.23", "onnxscript>=0.7", "onnxruntime>=1.32"]
+# --- everything -------------------------------------------------------------
+all = [
+    "torch-tour[vision,audio,codec,data,ao,tensordict,rl,rec,executorch,captum,opacus,onnx]",
+]
+
+[dependency-groups]
+gui = ["marimo==0.26.1"]
+dev = ["pytest>=9", "pytest-timeout>=2.4", "ruff>=0.17"]
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+# ---------------------------------------------------------------------------
+# uv: where the PyTorch wheels come from
+# ---------------------------------------------------------------------------
+[tool.uv]
+default-groups = ["dev", "gui"]
+# A CPU build and a CUDA build of torch cannot live in one environment.
+conflicts = [[{ extra = "cpu" }, { extra = "cuda" }]]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true # only used for the packages routed to it below
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+# With neither extra, packages come from PyPI: a CUDA 13.2 build on Linux and
+# a CPU build on Windows and macOS. The cu132 index has no macOS wheels, hence
+# the marker.
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu132", extra = "cuda", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+torchvision = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu132", extra = "cuda", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+torchaudio = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu132", extra = "cuda", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+torchcodec = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu132", extra = "cuda", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+executorch = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu132", extra = "cuda", marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
+]
+torchrec = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu132", extra = "cuda", marker = "sys_platform == 'linux'" },
+]
+fbgemm-gpu = [
+    { index = "pytorch-cpu", extra = "cpu" },
+    { index = "pytorch-cu132", extra = "cuda", marker = "sys_platform == 'linux'" },
+]
+
+# ---------------------------------------------------------------------------
+# Tools
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+timeout = 120
+markers = [
+    "notebook: runs a marimo notebook headless",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:tensorboard.*",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests", "tools"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "NPY", "RUF"]
+ignore = [
+    "E501", # long lines are left to the formatter
+    "RUF001", "RUF002", "RUF003", # math symbols in strings and comments are intentional
+]
+
+[tool.ruff.lint.per-file-ignores]
+# marimo cells return tuples of names and use throwaway `_` function names.
+"notebooks/**/*.py" = ["B018", "F841", "E402", "RUF018"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["torch_tour"]

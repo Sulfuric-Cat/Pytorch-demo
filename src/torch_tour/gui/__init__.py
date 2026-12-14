@@ -7,6 +7,7 @@ and behave the same and stay a few lines per demo.
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any
 
@@ -87,11 +88,15 @@ def run(fn: Callable, **kwargs: Any) -> Any:
     """Call a demo. Returns its result, or an `Unavailable` instance instead of raising,
     so a notebook cell can render the reason and the rest of the notebook keeps working."""
     info = getattr(fn, "__demo__", None)
+    # A topic can require something for all its demos (TOPIC.requires), on top of
+    # what a single demo requires. Both are checked before anything runs.
+    module = sys.modules.get(getattr(fn, "__module__", ""), None)
+    topic = getattr(module, "TOPIC", None)
+    needed = (*getattr(topic, "requires", ()), *(info.requires if info is not None else ()))
     try:
-        if info is not None and info.requires:
-            gap = missing(*info.requires)
-            if gap is not None:
-                raise Unavailable(gap.reason, gap.fix)
+        gap = missing(*needed) if needed else None
+        if gap is not None:
+            raise Unavailable(gap.reason, gap.fix)
         return fn(**kwargs)
     except Unavailable as err:
         return err
@@ -145,14 +150,22 @@ def live(
 
     `render` gets all records so far and returns what to display. Redrawing every
     step would spend more time plotting than training, hence `every`.
+
+    A generator only starts running at its first step, so a training demo that
+    needs missing hardware raises `Unavailable` here rather than in `run`. That is
+    shown as the usual skip callout instead of an error.
     """
     records: list[Any] = []
-    with mo.status.spinner(title=title) as spinner:
-        for record in steps:
-            records.append(record)
-            if len(records) % every == 0:
-                spinner.update(subtitle=f"step {len(records)}")
-                mo.output.replace(render(records))
+    try:
+        with mo.status.spinner(title=title) as spinner:
+            for record in steps:
+                records.append(record)
+                if len(records) % every == 0:
+                    spinner.update(subtitle=f"step {len(records)}")
+                    mo.output.replace(render(records))
+    except Unavailable as err:
+        mo.output.replace(unavailable(err))
+        return records
     mo.output.replace(render(records))
     return records
 

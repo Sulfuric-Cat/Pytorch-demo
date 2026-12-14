@@ -23,6 +23,7 @@ __all__ = [
     "profiler_timeline",
     "scatter_chart",
     "schedule_strip",
+    "stat_windows",
     "tolerance_chart",
 ]
 
@@ -420,6 +421,58 @@ def capability_grid(families: Mapping[str, Mapping[str, bool]], title: str = "")
     ax.tick_params(length=0, colors=_INK)
     for spine in ax.spines.values():
         spine.set_visible(False)
+    if title:
+        ax.set_title(title, fontsize=10, color=_INK)
+    return fig
+
+
+def stat_windows(
+    samples: Sequence[Mapping[str, float]],
+    windows: Sequence[Mapping[str, float]],
+    title: str = "",
+) -> Figure:
+    """Raw values against the windows a `torch.monitor.Stat` summarized them into.
+
+    `samples` have "t ms" and "value"; `windows` have "start ms", "end ms",
+    "mean", "min" and "max". Each window is a band from min to max with its
+    mean as a line, so one can see how much detail a window throws away.
+    """
+    fig = new_figure(7.0, 3.4)
+    ax = fig.subplots()
+    ax.scatter(
+        [s["t ms"] for s in samples],
+        [s["value"] for s in samples],
+        s=12,
+        color="#999999",
+        label="added values",
+        zorder=2,
+    )
+    for i, w in enumerate(windows):
+        span = (w["start ms"], w["end ms"])
+        ax.fill_between(
+            span,
+            [w["min"]] * 2,
+            [w["max"]] * 2,
+            color=PALETTE[0],
+            alpha=0.15,
+            linewidth=0,
+            label="window min to max" if i == 0 else None,
+        )
+        ax.plot(
+            span,
+            [w["mean"]] * 2,
+            color=PALETTE[0],
+            linewidth=2,
+            label="window mean" if i == 0 else None,
+            zorder=3,
+        )
+        # The moment the window was logged: the first add() after it expired,
+        # or the Stat being destroyed.
+        ax.axvline(w["end ms"], color=_GRID, linewidth=0.8, zorder=1)
+    ax.set_xlabel("time since the Stat was created (ms)", fontsize=9, color=_INK)
+    ax.set_ylabel("value", fontsize=9, color=_INK)
+    _quiet(ax, grid="y")
+    ax.legend(frameon=False, fontsize=8, loc="upper left")
     if title:
         ax.set_title(title, fontsize=10, color=_INK)
     return fig

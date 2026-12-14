@@ -118,3 +118,60 @@ def moving_square_video(frames: int = 24, size: int = 64) -> torch.Tensor:
         x = int((size - side) * f / max(frames - 1, 1))
         video[f, 0, size // 2 - side // 2 : size // 2 + side // 2, x : x + side] = 255
     return video
+
+
+# Which of the seven segments each digit lights, in the order
+# top, top-right, bottom-right, bottom, bottom-left, top-left, middle.
+_SEGMENTS = (
+    (1, 1, 1, 1, 1, 1, 0),
+    (0, 1, 1, 0, 0, 0, 0),
+    (1, 1, 0, 1, 1, 0, 1),
+    (1, 1, 1, 1, 0, 0, 1),
+    (0, 1, 1, 0, 0, 1, 1),
+    (1, 0, 1, 1, 0, 1, 1),
+    (1, 0, 1, 1, 1, 1, 1),
+    (1, 1, 1, 0, 0, 0, 0),
+    (1, 1, 1, 1, 1, 1, 1),
+    (1, 1, 1, 1, 0, 1, 1),
+)
+
+
+def segment_digits(
+    n: int = 512, size: int = 16, noise: float = 0.2, seed: int = 0
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Grayscale seven-segment digits 0 to 9, shape (n, 1, size, size), labels (n,).
+
+    An offline stand-in for MNIST with ten classes. Each digit gets a random
+    position, width and height, so a network has to recognise the arrangement
+    of strokes rather than memorise pixels; some digits differ by one segment
+    (8 and 0, 8 and 9, 7 and 1), which gives a confusion matrix something to show.
+    """
+    if size < 12:
+        raise ValueError("size must be at least 12 to fit a digit")
+    g = _generator(seed)
+    images = torch.zeros(n, 1, size, size)
+    labels = torch.randint(0, 10, (n,), generator=g)
+    for i, label in enumerate(labels.tolist()):
+        width = int(torch.randint(5, size // 2 + 1, (1,), generator=g))
+        height = int(torch.randint(size // 2 + 2, size - 2, (1,), generator=g))
+        top = int(torch.randint(1, size - height, (1,), generator=g))
+        left = int(torch.randint(1, size - width, (1,), generator=g))
+        bottom, right, middle = top + height - 1, left + width - 1, top + (height - 1) // 2
+        top_on, tr, br, bottom_on, bl, tl, middle_on = _SEGMENTS[label]
+        canvas = images[i, 0]
+        if top_on:
+            canvas[top, left : right + 1] = 1.0
+        if middle_on:
+            canvas[middle, left : right + 1] = 1.0
+        if bottom_on:
+            canvas[bottom, left : right + 1] = 1.0
+        if tl:
+            canvas[top : middle + 1, left] = 1.0
+        if tr:
+            canvas[top : middle + 1, right] = 1.0
+        if bl:
+            canvas[middle : bottom + 1, left] = 1.0
+        if br:
+            canvas[middle : bottom + 1, right] = 1.0
+    images += noise * torch.randn(images.shape, generator=g)
+    return images.clamp(0, 1), labels

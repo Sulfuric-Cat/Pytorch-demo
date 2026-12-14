@@ -56,14 +56,14 @@ IDs are stable. A topic's module is `src/torch_tour/<group>/tNN_<name>.py` and i
 | core/03 | Indexing, joining and mutating | `t03_indexing` | | done |
 | core/04 | Elementwise math, broadcasting and reductions | `t04_math_ops` | | done |
 | core/05 | Linear algebra | `t05_linalg` | | done |
-| core/06 | FFT, signal windows and special functions | `t06_spectral_special` | | planned |
+| core/06 | FFT, signal windows and special functions | `t06_spectral_special` | | done |
 | core/07 | Random numbers and reproducibility | `t07_random` | | done |
 | core/08 | Probability distributions | `t08_distributions` | | done |
 | core/09 | Complex numbers | `t09_complex` | | done |
 | core/10 | Sparse tensors | `t10_sparse` | | done |
-| core/11 | Masked and nested tensors | `t11_masked_nested` | | planned |
-| core/12 | Foreach operations | `t12_foreach` | | planned |
-| core/13 | Serialization and interop | `t13_serialization` | | planned |
+| core/11 | Masked and nested tensors | `t11_masked_nested` | | done |
+| core/12 | Foreach operations | `t12_foreach` | | done |
+| core/13 | Serialization and interop | `t13_serialization` | | done |
 | core/14 | Autograd mechanics and the graph | `t14_autograd` | | done |
 | core/15 | Custom Function and gradient checking | `t15_custom_function` | | done |
 | core/16 | Forward-mode AD and the functional API | `t16_forward_ad` | | done |
@@ -73,15 +73,15 @@ IDs are stable. A topic's module is `src/torch_tour/<group>/tNN_<name>.py` and i
 | core/20 | Convolution, pooling and vision layers | `t20_conv_layers` | | done |
 | core/21 | Activations, normalization, dropout and linear layers | `t21_activations_norms` | | done |
 | core/22 | Recurrent layers, embeddings and sequences | `t22_recurrent` | | done |
-| core/23 | Attention and transformers | `t23_attention` | | planned |
-| core/24 | Loss and distance functions | `t24_losses` | | planned |
-| core/25 | Initialization, parametrization and pruning | `t25_init_parametrize` | | planned |
+| core/23 | Attention and transformers | `t23_attention` | | done |
+| core/24 | Loss and distance functions | `t24_losses` | | done |
+| core/25 | Initialization, parametrization and pruning | `t25_init_parametrize` | | done |
 | core/26 | Optimizers | `t26_optimizers` | | done |
 | core/27 | LR schedulers and weight averaging | `t27_schedulers` | | done |
 | core/28 | Training loop, live curves and TensorBoard | `t28_training_loop` | | done |
-| core/29 | CNN training: filters and feature maps | `t29_cnn` | | planned |
-| core/30 | Automatic mixed precision | `t30_amp` | | planned |
-| core/31 | Datasets and DataLoader | `t31_data` | | planned |
+| core/29 | CNN training: filters and feature maps | `t29_cnn` | | done |
+| core/30 | Automatic mixed precision | `t30_amp` | | done |
+| core/31 | Datasets and DataLoader | `t31_data` | | done |
 | core/32 | torch.compile | `t32_compile` | C++ compiler for the inductor part | done |
 | core/33 | torch.export | `t33_export` | | done |
 | core/34 | Control flow operators and symbolic numbers | `t34_control_flow` | | done |
@@ -98,9 +98,9 @@ IDs are stable. A topic's module is `src/torch_tour/<group>/tNN_<name>.py` and i
 | core/45 | DeviceMesh, DTensor and FSDP2 | `t45_dtensor_fsdp` | | planned |
 | core/46 | Pipelining and distributed checkpoint | `t46_pipelining_dcp` | | planned |
 | core/47 | RPC framework | `t47_rpc` | not on Windows | planned |
-| core/48 | Packaging and hub | `t48_package_hub` | download toggle for hub | planned |
-| core/49 | Testing, monitoring and logging | `t49_testing_logging` | | planned |
-| core/50 | C++ extensions | `t50_cpp_extension` | C++ compiler | planned |
+| core/48 | Packaging and hub | `t48_package_hub` | download toggle for hub | done |
+| core/49 | Testing, monitoring and logging | `t49_testing_logging` | | done |
+| core/50 | C++ extensions | `t50_cpp_extension` | C++ compiler | done |
 
 ### Ecosystem (`ecosystem/<library>/`)
 
@@ -239,7 +239,7 @@ Rows follow the order of the Reference API sidebar.
 | torch.nn › Quantized Functions | pointer to the quantization docs | legacy | excluded | See Excluded: quantization |
 | torch.nn › Lazy Modules Initialization | `LazyModuleMixin` | stable | core/19 | |
 | torch.nn.functional › Convolution and Pooling functions | `conv*`, `unfold`, `fold`, `*_pool*` | stable | core/20 | |
-| torch.nn.functional › Attention Mechanisms | `scaled_dot_product_attention` | stable | core/23 | |
+| torch.nn.functional › Attention Mechanisms | `scaled_dot_product_attention` | beta | core/23 | The function's docstring says beta; the docs page carries no banner |
 | torch.nn.functional › Non-linear activation, Linear, Dropout functions | functional forms of the layers | stable | core/21 | |
 | torch.nn.functional › Sparse functions | `embedding`, `embedding_bag`, `one_hot` | stable | core/22 | |
 | torch.nn.functional › Distance and Loss functions | functional forms, `ctc_loss`, `triplet_margin_loss` | stable | core/24 | |
@@ -247,7 +247,7 @@ Rows follow the order of the Reference API sidebar.
 | torch.nn.functional › DataParallel functions | `data_parallel` | stable | skipped | Needs two or more GPUs |
 | torch.nn.functional › Low-Precision functions | `grouped_mm`, `ScalingType`, `SwizzleType` | stable | core/21 | Shown where the device supports it; otherwise the reason is shown |
 | torch.nn.init | `xavier_*`, `kaiming_*`, `orthogonal_`, `trunc_normal_`, `calculate_gain` | stable | core/25 | |
-| torch.nn.attention | `sdpa_kernel`, `SDPBackend`, flash-attention implementation registry, `bias`, `flex_attention` | stable | core/23 | `flex_attention` needs `torch.compile` and is guarded |
+| torch.nn.attention | `sdpa_kernel`, `SDPBackend`, flash-attention implementation registry, `bias`, `flex_attention` | beta; `bias` and `flex_attention` prototype | core/23 | Labels from the docstrings and the flex_attention banner; compiled `flex_attention` needs a C++ compiler; `varlen` attention needs CUDA |
 
 ## Tensor
 

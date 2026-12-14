@@ -1,10 +1,11 @@
 """core/29 · CNN training: filters and feature maps.
 
 A convolutional network is easier to trust once you have looked inside one.
-This topic trains a small CNN on tiny images of bars and squares and then opens
-it up: the filters it learned, what each layer computes for one image, where it
-confuses classes, which pixels its decision depends on, and what the
-channels_last memory format and simple augmentations change.
+This topic trains a small CNN on tiny synthetic images (bars and squares, and
+seven-segment digits) and then opens it up: the filters it learned, what each
+layer computes for one image, where it confuses classes, which pixels its
+decision depends on, and what the channels_last memory format and simple
+augmentations change. Real MNIST is one toggle away.
 
 Docs: https://docs.pytorch.org/docs/2.15/nn.html#convolution-layers
       https://docs.pytorch.org/docs/2.15/generated/torch.nn.Module.html#torch.nn.Module.register_forward_hook
@@ -51,15 +52,20 @@ TOPIC = Topic(
         Api("torch.nn.Flatten"),
         Api("torch.nn.CrossEntropyLoss"),
         Api("torch.nn.Module.register_forward_hook"),
+        Api("torch.nn.Module.named_children"),
+        Api("torch.nn.Module.requires_grad_"),
+        Api("torch.nn.Module.to"),
         Api("torch.autograd.grad"),
         Api("torch.Tensor.requires_grad_"),
         Api("torch.channels_last"),
         Api("torch.Tensor.contiguous"),
         Api("torch.Tensor.is_contiguous"),
+        Api("torch.Tensor.stride"),
         Api("torch.flip"),
         Api("torch.roll"),
         Api("torch.rot90"),
         Api("torch.bincount"),
+        Api("torch.utils.tensorboard.writer.SummaryWriter.add_images"),
     ),
     docs=(
         "https://docs.pytorch.org/docs/2.15/nn.html#convolution-layers",
@@ -69,6 +75,11 @@ TOPIC = Topic(
 )
 
 CLASS_NAMES = ("horizontal bar", "vertical bar", "square")
+# The two synthetic image sets and their class names, by label.
+DATASETS: dict[str, tuple[str, ...]] = {
+    "shapes": CLASS_NAMES,
+    "digits": tuple(str(digit) for digit in range(10)),
+}
 
 
 @contextlib.contextmanager
@@ -111,11 +122,12 @@ def _one_thread_per_step(fn: Callable[..., Iterator[Any]]) -> Callable[..., Iter
 
 
 class SmallCNN(nn.Module):
-    """conv 5x5 -> ReLU -> pool -> conv 3x3 -> ReLU -> global average -> linear.
+    """conv 5x5 -> ReLU -> max pool -> conv 3x3 -> ReLU -> average pool to 2x2 -> linear.
 
     Every stage is a module of its own (also the ReLUs), so a forward hook can
-    be attached to each. The global average pool makes the network independent
-    of the image size: the same class handles 16x16 shapes and 28x28 digits.
+    be attached to each. The adaptive average pool always outputs 2x2 cells,
+    whatever the image size, so the same class handles 16x16 shapes and 28x28
+    MNIST digits.
     """
 
     def __init__(self, classes: int = 3, channels: int = 8) -> None:
@@ -126,22 +138,42 @@ class SmallCNN(nn.Module):
         self.pool = nn.MaxPool2d(2)
         self.conv2 = nn.Conv2d(channels, 2 * channels, kernel_size=3, padding=1)
         self.relu2 = nn.ReLU()
-        self.gap = nn.AdaptiveAvgPool2d(1)
+        # 2x2 rather than the common global average (1x1): a global average
+        # keeps which features occur but not where, and a 7 and a 1 differ
+        # mostly in where their strokes are. In a quick test on the digits,
+        # 1x1 pooling reached about half the accuracy of 2x2 after 100 steps.
+        self.avgpool = nn.AdaptiveAvgPool2d(2)
         self.flatten = nn.Flatten()
-        self.fc = nn.Linear(2 * channels, classes)
+        self.fc = nn.Linear(2 * channels * 2 * 2, classes)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = self.pool(self.relu1(self.conv1(x)))
         x = self.relu2(self.conv2(x))
-        return self.fc(self.flatten(self.gap(x)))
+        return self.fc(self.flatten(self.avgpool(x)))
 
 
-def make_data(noise: float = 0.3, seed: int = 0) -> dict[str, torch.Tensor]:
-    """384 training and 128 validation images of the three shapes."""
-    x_train, y_train = data.shapes_images(384, noise=noise, seed=seed)
+def make_data(dataset: str = "shapes", noise: float = 0.3, seed: int = 0) -> dict[str, Any]:
+    """Training and validation images of one synthetic set, plus its class names.
+
+    shapes: 384 + 128 images of 3 classes. digits: 1024 + 256 images of 10
+    classes, which need more examples per class to learn.
+    """
+    if dataset == "shapes":
+        make, n_train = data.shapes_images, 384
+    elif dataset == "digits":
+        make, n_train = data.segment_digits, 1024
+    else:
+        raise ValueError(f"unknown dataset {dataset!r}; choose {' or '.join(DATASETS)}")
+    x_train, y_train = make(n_train, noise=noise, seed=seed)
     # A different seed gives different images: a validation set, not a copy.
-    x_val, y_val = data.shapes_images(128, noise=noise, seed=seed + 1000)
-    return {"x_train": x_train, "y_train": y_train, "x_val": x_val, "y_val": y_val}
+    x_val, y_val = make(n_train // 4, noise=noise, seed=seed + 1000)
+    return {
+        "x_train": x_train,
+        "y_train": y_train,
+        "x_val": x_val,
+        "y_val": y_val,
+        "classes": DATASETS[dataset],
+    }
 
 
 @dataclass
@@ -226,6 +258,7 @@ def _train(
 @demo("Train a small CNN on shape images", slow=True, fast={"steps": 20})
 @_one_thread_per_step
 def train_cnn(
+    dataset: str = "shapes",
     steps: int = 100,
     lr: float = 0.01,
     channels: int = 8,
@@ -235,16 +268,16 @@ def train_cnn(
     filters_every: int = 10,
     writer: SummaryWriter | None = None,
 ) -> Iterator[CnnStep]:
-    """Train `SmallCNN` to tell horizontal bars, vertical bars and squares apart.
+    """Train `SmallCNN` on bars and squares (3 classes) or on digits (10 classes).
 
     Each record also carries the first-layer filters now and then, so the live
-    view can show them turning from noise into edge detectors.
+    view can show them turning from noise into stroke and edge detectors.
     """
-    d = make_data(noise, seed)
+    d = make_data(dataset, noise, seed)
     device = pick_device()
     # The seed fixes the initial weights, so "before training" is reproducible.
     torch.manual_seed(seed)
-    model = SmallCNN(classes=len(CLASS_NAMES), channels=channels).to(device)
+    model = SmallCNN(classes=len(d["classes"]), channels=channels).to(device)
     yield from _train(
         model,
         d["x_train"],
@@ -261,16 +294,18 @@ def train_cnn(
 
 
 @functools.lru_cache(maxsize=4)
-def trained(steps: int = 60, noise: float = 0.3, seed: int = 0) -> dict[str, Any]:
+def trained(
+    steps: int = 60, noise: float = 0.3, seed: int = 0, dataset: str = "shapes"
+) -> dict[str, Any]:
     """A CNN trained for `steps` steps, plus its untrained twin and the data.
 
     The inspection demos below all need a trained network. Training takes a
     fraction of a second, but doing it once and sharing the result keeps every
     slider responsive. The cached model is shared, so the demos only read it.
     """
-    d = make_data(noise, seed)
+    d = make_data(dataset, noise, seed)
     torch.manual_seed(seed)
-    model = SmallCNN(classes=len(CLASS_NAMES))
+    model = SmallCNN(classes=len(d["classes"]))
     initial = {name: value.clone() for name, value in model.state_dict().items()}
     with _one_thread():
         history = list(
@@ -288,24 +323,38 @@ def trained(steps: int = 60, noise: float = 0.3, seed: int = 0) -> dict[str, Any
                 writer=None,
             )
         )
+    # Freeze the shared model: eval mode, no leftover gradients, and no
+    # gradient tracking, so no demo can change it by accident.
     model.eval()
-    return {"model": model, "initial": initial, "history": history, **d}
+    model.zero_grad()
+    model.requires_grad_(False)
+    _, val_accuracy = _validate(model, d["x_val"], d["y_val"])
+    return {
+        "model": model,
+        "initial": initial,
+        "history": history,
+        "val_accuracy": val_accuracy,
+        **d,
+    }
 
 
 @demo("First-layer filters before and after training")
-def filters_before_after(steps: int = 60, noise: float = 0.3) -> dict[str, Any]:
+def filters_before_after(
+    dataset: str = "shapes", steps: int = 60, noise: float = 0.3
+) -> dict[str, Any]:
     """The eight 5x5 kernels of the first convolution, at initialisation and after training.
 
     A first-layer filter is itself a tiny image: it responds most strongly to
-    the patch that looks like it. Trained on bars and squares, the random
-    kernels organise into horizontal and vertical edge detectors.
+    the patch that looks like it. Trained on bars and squares, several of the
+    random kernels turn into horizontal or vertical stripe and edge detectors;
+    for those the row/column ratio below is far from 1.
     """
-    t = trained(steps, noise)
+    t = trained(steps, noise, dataset=dataset)
     before = t["initial"]["conv1.weight"]
     after = t["model"].conv1.weight.detach()
     # How "oriented" a filter is: variation across its rows versus across its
     # columns. A horizontal-edge detector changes from row to row but little
-    # along a row.
+    # along a row, so its ratio is large; a vertical one has a small ratio.
     across_rows = after.mean(dim=3).std(dim=2).flatten()
     across_columns = after.mean(dim=2).std(dim=2).flatten()
     return {
@@ -313,34 +362,37 @@ def filters_before_after(steps: int = 60, noise: float = 0.3) -> dict[str, Any]:
         "after": after,
         "change": after - before,
         "variation across rows / across columns": (across_rows / across_columns).tolist(),
-        "validation accuracy": t["history"][-1].val_accuracy,
+        "validation accuracy": t["val_accuracy"],
         "weight shape (out_channels, in_channels, height, width)": tuple(after.shape),
     }
 
 
 @demo("Feature maps of every layer, captured with forward hooks")
-def feature_maps(index: int = 0, steps: int = 60, noise: float = 0.3) -> dict[str, Any]:
+def feature_maps(
+    dataset: str = "shapes", index: int = 0, steps: int = 60, noise: float = 0.3
+) -> dict[str, Any]:
     """Run one image through the network and keep what every layer produced.
 
     A forward hook is a function that PyTorch calls with a module's input and
     output each time the module runs. It lets you look inside a model without
     editing its `forward`.
     """
-    t = trained(steps, noise)
+    t = trained(steps, noise, dataset=dataset)
     model: SmallCNN = t["model"]
+    names = t["classes"]
     image = t["x_val"][index : index + 1]
     captured: dict[str, torch.Tensor] = {}
 
     def keep(name: str) -> Callable[[nn.Module, tuple, torch.Tensor], None]:
         def hook(module: nn.Module, inputs: tuple, output: torch.Tensor) -> None:
             # detach(): the picture should not hold on to the autograd graph.
+            # Returning None leaves the output as it is; a returned tensor
+            # would replace it for the rest of the forward pass.
             captured[name] = output.detach()[0]
 
         return hook
 
-    handles = [
-        module.register_forward_hook(keep(name)) for name, module in model.named_children()
-    ]
+    handles = [module.register_forward_hook(keep(name)) for name, module in model.named_children()]
     try:
         with torch.no_grad():
             logits = model(image)
@@ -351,17 +403,21 @@ def feature_maps(index: int = 0, steps: int = 60, noise: float = 0.3) -> dict[st
             handle.remove()
     return {
         "image": image[0],
-        "true class": CLASS_NAMES[int(t["y_val"][index])],
-        "predicted class": CLASS_NAMES[int(logits.argmax())],
-        "probabilities": dict(zip(CLASS_NAMES, logits.softmax(dim=1)[0].tolist(), strict=True)),
+        "true class": names[int(t["y_val"][index])],
+        "predicted class": names[int(logits.argmax())],
+        "probabilities": dict(zip(names, logits.softmax(dim=1)[0].tolist(), strict=True)),
         "maps": captured,
         "shapes": {name: tuple(value.shape) for name, value in captured.items()},
+        # _forward_hooks is private; it is read here only to show that
+        # handle.remove() really detached every hook.
         "hooks left on the model": sum(len(m._forward_hooks) for m in model.modules()),
     }
 
 
-@demo("Confusion matrix")
-def confusion(steps: int = 15, noise: float = 0.3, test_noise: float = 0.3) -> dict[str, Any]:
+@demo("Confusion matrix", slow=True, fast={"steps": 20})
+def confusion(
+    dataset: str = "digits", steps: int = 80, noise: float = 0.2, test_noise: float = 0.2
+) -> dict[str, Any]:
     """Which classes the network mixes up, on images it was not trained on.
 
     Accuracy is one number; the confusion matrix says where the errors are.
@@ -369,29 +425,34 @@ def confusion(steps: int = 15, noise: float = 0.3, test_noise: float = 0.3) -> d
     is a mistake. The default stops training early on purpose, while the
     network still confuses classes.
     """
-    t = trained(steps, noise)
-    x, y = data.shapes_images(300, noise=test_noise, seed=4321)
+    t = trained(steps, noise, dataset=dataset)
+    names = t["classes"]
+    make = data.segment_digits if dataset == "digits" else data.shapes_images
+    # A third seed: images neither training nor validation has seen.
+    x, y = make(500, noise=test_noise, seed=4321)
     with torch.no_grad():
         predicted = t["model"](x).argmax(dim=1)
-    classes = len(CLASS_NAMES)
+    classes = len(names)
     # Encode each (true, predicted) pair as one integer and count them.
     matrix = torch.bincount(y * classes + predicted, minlength=classes * classes)
     matrix = matrix.reshape(classes, classes)
+    off_diagonal = matrix - torch.diag(matrix.diag())
+    worst = int(off_diagonal.argmax())
     return {
         "matrix": matrix,
-        "labels": list(CLASS_NAMES),
+        "labels": list(names),
         "accuracy": float(matrix.diag().sum() / matrix.sum()),
+        "most frequent mistake (true -> predicted)": (
+            f"{names[worst // classes]} -> {names[worst % classes]}"
+            f" ({int(off_diagonal.max())} times)"
+        ),
         # Recall: of the images of a class, the fraction that was recognised.
         "recall per class": dict(
-            zip(CLASS_NAMES, (matrix.diag() / matrix.sum(dim=1)).tolist(), strict=True)
+            zip(names, (matrix.diag() / matrix.sum(dim=1).clamp(min=1)).tolist(), strict=True)
         ),
         # Precision: of the images given a label, the fraction that deserved it.
         "precision per class": dict(
-            zip(
-                CLASS_NAMES,
-                (matrix.diag() / matrix.sum(dim=0).clamp(min=1)).tolist(),
-                strict=True,
-            )
+            zip(names, (matrix.diag() / matrix.sum(dim=0).clamp(min=1)).tolist(), strict=True)
         ),
     }
 
@@ -425,8 +486,11 @@ def channels_last(batch: int = 16, size: int = 64, repeats: int = 3) -> dict[str
 
     reference, seconds_nchw = timed(model, x)
 
-    # Both the weights and the input are converted. A conv gives channels_last
-    # output only when its input is channels_last.
+    # Module.to(memory_format=...) converts the 4-D weights; the input is
+    # converted separately. A conv chooses its output layout from both: here
+    # on CPU either one being channels_last already gives channels_last
+    # output, but converting both is the documented recipe and keeps every
+    # layer in one layout, without conversions in between.
     model_cl = model.to(memory_format=torch.channels_last)
     x_cl = x.to(memory_format=torch.channels_last)
     out_cl, seconds_nhwc = timed(model_cl, x_cl)
@@ -509,21 +573,25 @@ def augmentation(steps: int = 60, noise: float = 0.3, seed: int = 0) -> dict[str
 
 
 @demo("Saliency: which pixels the decision depends on")
-def saliency(index: int = 0, steps: int = 60, noise: float = 0.3) -> dict[str, Any]:
+def saliency(
+    dataset: str = "shapes", index: int = 0, steps: int = 60, noise: float = 0.3
+) -> dict[str, Any]:
     """The gradient of the winning class score with respect to the input image.
 
     Training differentiates the loss with respect to the weights. The same
     machinery can differentiate a score with respect to the pixels: a large
     absolute gradient marks a pixel whose change would move the decision most.
     """
-    t = trained(steps, noise)
+    t = trained(steps, noise, dataset=dataset)
     model: SmallCNN = t["model"]
+    names = t["classes"]
     # A fresh leaf tensor that tracks gradients; the dataset itself stays untouched.
     image = t["x_val"][index : index + 1].clone().requires_grad_(True)
     logits = model(image)
     winner = int(logits.argmax())
-    # autograd.grad returns the gradient instead of accumulating it into .grad,
-    # so the shared model's parameters are left without gradients.
+    # autograd.grad returns the gradient instead of accumulating it into .grad.
+    # The model's weights are frozen, so the input is the only thing that is
+    # differentiated.
     (gradient,) = torch.autograd.grad(logits[0, winner], image)
     return {
         "image": image.detach()[0, 0],
@@ -531,8 +599,8 @@ def saliency(index: int = 0, steps: int = 60, noise: float = 0.3) -> dict[str, A
         "saliency": gradient[0, 0].abs(),
         # Gradient times input: where the image is non-zero and it mattered.
         "gradient x input": (gradient * image.detach())[0, 0],
-        "predicted class": CLASS_NAMES[winner],
-        "true class": CLASS_NAMES[int(t["y_val"][index])],
+        "predicted class": names[winner],
+        "true class": names[int(t["y_val"][index])],
         "model parameters got gradients": any(p.grad is not None for p in model.parameters()),
     }
 
@@ -562,13 +630,13 @@ def mnist(
     """The same network and loop on handwritten digits.
 
     Nothing is downloaded unless `download=True` is passed: a study app should
-    not fetch 10 MB behind the reader's back, and tests must run offline. The
+    not fetch 12 MB behind the reader's back, and tests must run offline. The
     files are kept under `data/` and reused on later runs.
     """
     if not download:
         raise Unavailable(
             "MNIST is only loaded on request: this demo was called with download=False.",
-            "Switch the download toggle on (about 10 MB, stored under the data/ folder).",
+            "Switch the download toggle on (about 12 MB, stored under the data/ folder).",
         )
     folder = Path(root) if root is not None else data_root()
     # torchvision is used for the download and file format only. The .data

@@ -15,12 +15,17 @@ from matplotlib.figure import Figure
 from torch_tour.viz.common import PALETTE, new_figure, to_numpy
 
 __all__ = [
+    "arrival_plot",
     "boundary_grid",
     "confusion_matrix",
     "curve_panels",
     "curves",
+    "dtype_flow_mermaid",
     "grouped_bars",
+    "image_panels",
+    "image_rows",
     "optimizer_paths",
+    "padding_picture",
     "signed_image_grid",
     "trajectory_2d",
 ]
@@ -369,4 +374,200 @@ def signed_image_grid(
             axes.flat[i].set_title(str(titles[i]), fontsize=7)
     if shared_scale and image is not None:
         fig.colorbar(image, ax=axes, shrink=0.8, fraction=0.04)
+    return fig
+
+
+def image_rows(
+    rows: Mapping[str, torch.Tensor],
+    signed: bool | Sequence[str] = False,
+    column_titles: Sequence[str] | None = None,
+    max_columns: int = 16,
+    value_range: tuple[float, float] | None = None,
+    cell: float = 0.75,
+) -> Figure:
+    """One labeled row of small images per entry: feature maps per layer, augmentations.
+
+    Each row is a stack of shape (N, H, W) or (N, 1, H, W); at most `max_columns`
+    images of a row are drawn. The color scale is shared within a row, so a
+    weak channel looks weak next to a strong one, but not across rows, whose
+    values can differ by orders of magnitude. Signed rows (all rows when
+    `signed` is True, or the named ones) use blue-white-red centred on zero;
+    the others use gray from the row's minimum to its maximum, or `value_range`.
+    """
+    names = list(rows)
+    stacks = []
+    for name in names:
+        stack = rows[name].detach().cpu().float()
+        if stack.ndim == 4:
+            stack = stack[:, 0]
+        stacks.append(stack[:max_columns])
+    columns = max(len(stack) for stack in stacks)
+    fig = new_figure(1.4 + cell * columns, 0.25 + cell * len(names) + (0.2 if column_titles else 0))
+    axes = fig.subplots(len(names), columns, squeeze=False)
+    for ax in axes.flat:
+        ax.set_axis_off()
+    for r, (name, stack) in enumerate(zip(names, stacks, strict=True)):
+        is_signed = signed is True or (not isinstance(signed, bool) and name in signed)
+        if is_signed:
+            limit = float(stack.abs().max()) or 1.0
+            style = {"cmap": "RdBu_r", "vmin": -limit, "vmax": limit}
+        elif value_range is not None:
+            style = {"cmap": "gray", "vmin": value_range[0], "vmax": value_range[1]}
+        else:
+            low, high = float(stack.min()), float(stack.max())
+            style = {"cmap": "gray", "vmin": low, "vmax": high if high > low else low + 1}
+        for c in range(len(stack)):
+            axes[r, c].imshow(stack[c].numpy(), interpolation="nearest", **style)
+        # The row label sits left of the first image, where an axis label would be.
+        axes[r, 0].set_axis_on()
+        axes[r, 0].set_xticks([])
+        axes[r, 0].set_yticks([])
+        axes[r, 0].spines[:].set_visible(False)
+        axes[r, 0].set_ylabel(
+            f"{name}\n{len(rows[name])}x{stack.shape[-2]}x{stack.shape[-1]}",
+            rotation=0,
+            ha="right",
+            va="center",
+            fontsize=8,
+        )
+    for c, title in enumerate(list(column_titles or [])[:columns]):
+        axes[0, c].set_title(str(title), fontsize=7)
+    return fig
+
+
+def image_panels(
+    images: Mapping[str, torch.Tensor],
+    signed: Sequence[str] = (),
+    gray: Sequence[str] = (),
+    size: float = 2.4,
+) -> Figure:
+    """A few same-sized 2-D maps side by side, each titled and with its own color bar.
+
+    Meant for an image next to quantities computed from it (a gradient, a
+    saliency map). Signed maps use blue-white-red centred on zero, `gray` ones
+    (the image itself) gray, the rest a sequential scale from the map's minimum.
+    """
+    names = list(images)
+    fig = new_figure(size * len(names) + 0.4, size + 0.3)
+    axes = fig.subplots(1, len(names), squeeze=False)[0]
+    for ax, name in zip(axes, names, strict=True):
+        values = images[name].detach().cpu().float()
+        if name in signed:
+            limit = float(values.abs().max()) or 1.0
+            shown = ax.imshow(
+                values.numpy(), cmap="RdBu_r", vmin=-limit, vmax=limit, interpolation="nearest"
+            )
+        else:
+            cmap = "gray" if name in gray else "magma"
+            shown = ax.imshow(values.numpy(), cmap=cmap, interpolation="nearest")
+        ax.set_title(name, fontsize=9)
+        ax.set_xticks([])
+        ax.set_yticks([])
+        fig.colorbar(shown, ax=ax, fraction=0.046, pad=0.03).ax.tick_params(labelsize=7)
+    return fig
+
+
+# Fill colors per dtype for diagrams: float32 neutral, the half-size types warm.
+_DTYPE_FILL = {"float32": "#E8E8E8", "bfloat16": "#F5C28A", "float16": "#9FD3F0"}
+
+
+def dtype_flow_mermaid(rows: Sequence[Mapping[str, Any]], final: str = "") -> str:
+    """A chain of layers as mermaid flowchart text, each box colored by its output dtype.
+
+    `rows` are dicts with "layer", "type" and "output dtype" (as made by a
+    forward-hook trace). `final` adds a last box, for example the loss.
+    """
+    lines = ["flowchart LR", '    input(["input<br/>float32"])']
+    previous = "input"
+    steps = [(r["layer"], r["type"], r["output dtype"]) for r in rows]
+    if final:
+        name, dtype = final.split(":")
+        steps.append((name, "", dtype))
+    used = set()
+    for index, (name, kind, dtype) in enumerate(steps):
+        node = f"n{index}"
+        label = f"{name}<br/>{kind}<br/><b>{dtype}</b>" if kind else f"{name}<br/><b>{dtype}</b>"
+        lines.append(f'    {node}["{label}"]:::{dtype}')
+        lines.append(f"    {previous} --> {node}")
+        previous = node
+        used.add(dtype)
+    for dtype in sorted(used):
+        fill = _DTYPE_FILL.get(dtype, "#FFFFFF")
+        lines.append(f"    classDef {dtype} fill:{fill},stroke:#555555,color:#000000")
+    return "\n".join(lines)
+
+
+def padding_picture(groups: Mapping[str, Sequence[Sequence[int]]], title: str = "") -> Figure:
+    """Batches of variable-length sequences after padding, one panel per batching strategy.
+
+    Each group is a list of batches, each batch a list of sequence lengths.
+    Every row is one sequence: colored where it has real tokens, gray where it
+    was padded up to the longest sequence of its batch. Batches are separated
+    by a gap, so the wasted area of each strategy can be compared by eye.
+    """
+    from matplotlib.patches import Patch
+
+    names = list(groups)
+    rows_per_group = [sum(len(b) for b in groups[n]) + len(groups[n]) - 1 for n in names]
+    width = max((max(b) for n in names for b in groups[n] if b), default=1)
+    fig = new_figure(3.4 * len(names) + 0.6, 0.6 + 0.14 * max(rows_per_group))
+    axes = fig.subplots(1, len(names), squeeze=False)[0]
+    for ax, name in zip(axes, names, strict=True):
+        row = 0
+        real = padded = 0
+        for batch in groups[name]:
+            longest = max(batch)
+            for length in batch:
+                ax.barh(row, length, color=PALETTE[0], height=0.85)
+                ax.barh(row, longest - length, left=length, color="#CCCCCC", height=0.85)
+                real += length
+                padded += longest - length
+                row += 1
+            row += 1
+        ax.set_xlim(0, width)
+        ax.set_ylim(row - 1, -1)
+        ax.set_yticks([])
+        ax.set_xlabel("position in the padded batch", fontsize=8)
+        ax.tick_params(labelsize=8)
+        ax.spines[["top", "right", "left"]].set_visible(False)
+        share = padded / max(real + padded, 1)
+        ax.set_title(f"{name}: {share:.0%} padding", fontsize=9)
+    fig.legend(
+        handles=[Patch(color=PALETTE[0], label="token"), Patch(color="#CCCCCC", label="padding")],
+        # "outside" places the legend in its own row of the constrained layout.
+        loc="outside lower center",
+        ncol=2,
+        frameon=False,
+        fontsize=8,
+    )
+    if title:
+        fig.suptitle(title, fontsize=10)
+    return fig
+
+
+def arrival_plot(values: Sequence[int], workers: Sequence[int], title: str = "") -> Figure:
+    """Items in the order a DataLoader delivered them, colored by the worker that made them.
+
+    x is the arrival position, y the item's value: a clean diagonal means
+    every value once, in order; a staircase of pairs means duplicates.
+    """
+    fig = new_figure(6.4, 3.0)
+    ax = fig.subplots()
+    for worker in sorted(set(workers)):
+        xs = [i for i, w in enumerate(workers) if w == worker]
+        label = "main process" if worker < 0 else f"worker {worker}"
+        ax.scatter(
+            xs,
+            [values[i] for i in xs],
+            s=28,
+            color=PALETTE[(worker + 1) % len(PALETTE)],
+            label=label,
+            zorder=3,
+        )
+    ax.set_xlabel("arrival position")
+    ax.set_ylabel("value")
+    _clean(ax)
+    ax.legend(frameon=False, fontsize=8)
+    if title:
+        ax.set_title(title, fontsize=10)
     return fig

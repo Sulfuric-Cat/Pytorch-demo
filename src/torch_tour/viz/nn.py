@@ -472,3 +472,192 @@ def state_trajectory(signal: torch.Tensor, states: Mapping[str, torch.Tensor]) -
         fig.colorbar(image, ax=ax, shrink=0.85, pad=0.01)
     axes[-1, 0].set_xlabel("time step", fontsize=8)
     return fig
+
+
+def transformer_block_mermaid(norm_first: bool, decoder: bool = False) -> str:
+    """Mermaid diagram of one encoder (or decoder) layer, post-LN or pre-LN.
+
+    The residual connections are drawn as the bypass edges into each "+" node,
+    which makes the one difference between the two variants visible: whether
+    the LayerNorm sits on the bypassed main path (post-LN) or only on the
+    branch (pre-LN).
+    """
+    blocks = [("self-attention", "self_attn")]
+    if decoder:
+        blocks.append(("cross-attention<br/>(keys, values = memory)", "multihead_attn"))
+    blocks.append(("feed-forward<br/>linear1, activation, linear2", "linear1 / linear2"))
+    lines = ["flowchart TD", '    x0(["input"])']
+    previous = "x0"
+    for i, (label, attr) in enumerate(blocks, start=1):
+        norm, branch, add = f"n{i}", f"b{i}", f"a{i}"
+        lines.append(f'    {norm}["norm{i} (LayerNorm)"]')
+        lines.append(f'    {branch}["{label}<br/><i>{attr}</i>"]')
+        lines.append(f'    {add}(("+"))')
+        if norm_first:
+            # Pre-LN: normalize the branch input only; the bypass stays untouched.
+            lines += [
+                f"    {previous} --> {norm} --> {branch} --> {add}",
+                f"    {previous} -- residual --> {add}",
+            ]
+            previous = add
+        else:
+            # Post-LN: add first, then normalize the sum that flows on.
+            lines += [
+                f"    {previous} --> {branch} --> {add}",
+                f"    {previous} -- residual --> {add}",
+                f"    {add} --> {norm}",
+            ]
+            previous = norm
+    lines.append('    out(["output"])')
+    lines.append(f"    {previous} --> out")
+    return "\n".join(lines)
+
+
+__all__.append("transformer_block_mermaid")
+
+
+def block_mask_view(mask: torch.Tensor, blocks: torch.Tensor, title: str = "") -> Figure:
+    """A dense attention mask with its BlockMask grid drawn on top.
+
+    `blocks` holds one code per block: 2 = every pair allowed (full), 1 = some
+    allowed (partial: the kernel still evaluates the mask inside), 0 = none
+    (the kernel skips the block). Block colors come from a fixed three-way
+    legend rather than a color scale, because the codes are categories.
+    """
+    from matplotlib.patches import Patch, Rectangle
+
+    m = to_numpy(mask.detach().cpu().to(torch.float64))
+    b = to_numpy(blocks.detach().cpu())
+    rows, cols = b.shape
+    bh, bw = m.shape[0] / rows, m.shape[1] / cols
+    fig = new_figure(5.6, 4.6)
+    ax = fig.subplots()
+    ax.imshow(m, cmap="Greys", vmin=0, vmax=1.6, interpolation="nearest")
+    styles = {
+        2: ("full", PALETTE[2], 0.30),
+        1: ("partial", PALETTE[1], 0.25),
+        0: ("skipped", "#FFFFFF", 0.0),
+    }
+    for r in range(rows):
+        for c in range(cols):
+            _, color, alpha = styles[int(b[r, c])]
+            ax.add_patch(
+                Rectangle(
+                    (c * bw - 0.5, r * bh - 0.5),
+                    bw,
+                    bh,
+                    facecolor=color,
+                    alpha=alpha,
+                    edgecolor="#555555",
+                    linewidth=0.8,
+                )
+            )
+    handles = [
+        Patch(facecolor=color if code else "#FFFFFF", edgecolor="#555555", label=name)
+        for code, (name, color, _) in styles.items()
+    ]
+    ax.legend(
+        handles=handles, loc="upper left", bbox_to_anchor=(1.01, 1), frameon=False, fontsize=8
+    )
+    ax.set_xlabel("key position", fontsize=8)
+    ax.set_ylabel("query position", fontsize=8)
+    ax.tick_params(labelsize=7)
+    ax.set_title(title or "allowed pairs (dark) and blocks", fontsize=9)
+    return fig
+
+
+__all__.append("block_mask_view")
+
+
+def loss_grid(
+    panels: Mapping[str, Mapping[str, Sequence[float]]],
+    x: Mapping[str, Sequence[float]],
+    xlabels: Mapping[str, str],
+    columns: int = 3,
+    clip: float | None = 8.0,
+) -> Figure:
+    """One small panel per loss, each with its own x axis and x label.
+
+    The y axis is cut at `clip` so that the exponential tails of some losses
+    (Poisson, cross entropy at extreme logits) do not flatten the interesting
+    region near the minimum; cut curves simply leave the panel.
+    """
+    names = list(panels)
+    columns = max(1, min(columns, len(names)))
+    rows = -(-len(names) // columns)
+    fig = new_figure(3.0 * columns, 2.35 * rows)
+    axes = fig.subplots(rows, columns, squeeze=False)
+    for ax in axes.flat:
+        ax.axis("off")
+    for ax, name in zip(axes.flat, names, strict=False):
+        ax.axis("on")
+        xs = [float(v) for v in x[name]]
+        top = 0.0
+        for i, (label, ys) in enumerate(panels[name].items()):
+            values = [float(v) for v in ys]
+            top = max(top, max(values))
+            ax.plot(xs, values, color=PALETTE[i % len(PALETTE)], linewidth=1.6, label=label)
+        if clip is not None and top > clip:
+            ax.set_ylim(top=clip)
+        ax.set_ylim(bottom=min(0.0, ax.get_ylim()[0]))
+        ax.axhline(0, color="#999999", linewidth=0.5)
+        ax.set_title(name, fontsize=9)
+        ax.set_xlabel(xlabels.get(name, ""), fontsize=7.5)
+        ax.tick_params(labelsize=7)
+        ax.grid(alpha=0.2)
+        ax.spines[["top", "right"]].set_visible(False)
+        if len(panels[name]) > 1:
+            ax.legend(frameon=False, fontsize=6.5, loc="best")
+    return fig
+
+
+__all__.append("loss_grid")
+
+
+def labeled_heatmap(
+    values: torch.Tensor,
+    row_labels: Sequence[str],
+    col_labels: Sequence[str],
+    title: str = "",
+    colorbar_label: str = "",
+    fmt: str = "{:.2g}",
+    diverging: bool = False,
+    annotations: Sequence[Sequence[str]] | None = None,
+) -> Figure:
+    """A table of numbers as a heatmap with row and column labels and the values written in.
+
+    `diverging=True` centers the colors on zero, which suits log-scaled ratios
+    (0 = "just right", positive = too large, negative = too small).
+    `annotations` replaces the printed numbers with custom text per cell.
+    """
+    d = to_numpy(values.detach().cpu().to(torch.float64))
+    rows, cols = d.shape
+    fig = new_figure(1.6 + 1.05 * cols, 0.9 + 0.42 * rows)
+    ax = fig.subplots()
+    finite = d[abs(d) < float("inf")]
+    if diverging:
+        bound = max(float(abs(finite).max()) if finite.size else 1.0, 1e-12)
+        lo, hi, cmap = -bound, bound, "RdBu_r"
+    else:
+        lo = float(finite.min()) if finite.size else 0.0
+        hi = float(finite.max()) if finite.size else 1.0
+        cmap = "viridis"
+    image = ax.imshow(d, cmap=cmap, vmin=lo, vmax=hi, aspect="auto", interpolation="nearest")
+    for r in range(rows):
+        for c in range(cols):
+            text = annotations[r][c] if annotations is not None else fmt.format(float(d[r, c]))
+            frac = (float(d[r, c]) - lo) / (hi - lo) if hi > lo else 0.5
+            dark = abs(frac - 0.5) > 0.3 if diverging else frac < 0.55
+            ax.text(
+                c, r, text, ha="center", va="center", fontsize=7, color="white" if dark else "black"
+            )
+    ax.set_xticks(range(cols), col_labels, fontsize=8)
+    ax.set_yticks(range(rows), row_labels, fontsize=8)
+    ax.tick_params(length=0)
+    if title:
+        ax.set_title(title, fontsize=9)
+    fig.colorbar(image, ax=ax, shrink=0.85, label=colorbar_label)
+    return fig
+
+
+__all__.append("labeled_heatmap")

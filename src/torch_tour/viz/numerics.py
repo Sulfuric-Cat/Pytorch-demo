@@ -24,6 +24,7 @@ __all__ = [
     "loglog_chart",
     "overlaid_histograms",
     "point_clouds",
+    "ragged_batch",
     "sparse_layouts",
 ]
 
@@ -516,3 +517,57 @@ def sparse_layouts(result: Mapping[str, Any]) -> Figure:
         ax.axis("off")
         ax.set_title(name, fontsize=9, loc="left")
     return fig
+
+
+def ragged_batch(lengths: Sequence[int] | torch.Tensor, title: str = "") -> Figure:
+    """A ragged batch stored two ways, drawn at the same scale.
+
+    Top: the padded batch, one row per sequence, padding in grey. Bottom: the
+    packed `values` of a jagged nested tensor, wrapped at the same width, so
+    the two areas compare directly. Colors alternate per sequence, which makes
+    the offsets visible as color changes.
+    """
+    lengths = [int(n) for n in (lengths.tolist() if isinstance(lengths, torch.Tensor) else lengths)]
+    width, tokens = max(lengths), sum(lengths)
+    grey = np.array([0.88, 0.88, 0.88, 1.0])
+    colors = [np.array([*_rgb(PALETTE[i % 2]), 1.0]) for i in range(2)]
+
+    padded = np.tile(grey, (len(lengths), width, 1))
+    for row, n in enumerate(lengths):
+        padded[row, :n] = colors[row % 2]
+    packed_rows = -(-tokens // width)
+    packed = np.ones((packed_rows, width, 4))
+    flat = np.concatenate([np.tile(colors[i % 2], (n, 1)) for i, n in enumerate(lengths)])
+    packed.reshape(-1, 4)[:tokens] = flat
+
+    # Square cells, as large as fits: small batches stay readable cell by cell.
+    cell = min(0.32, 6.4 / width)
+    # At least wide enough for the panel titles.
+    fig = new_figure(max(cell * width + 0.6, 4.6), cell * (len(lengths) + packed_rows) + 0.9)
+    axes = fig.subplots(2, 1, height_ratios=[len(lengths), max(packed_rows, 1)])
+    shown = [
+        (padded, f"padded: {len(lengths)} x {width} = {len(lengths) * width} slots"),
+        (packed, f"nested values(): {tokens} rows, no padding"),
+    ]
+    for ax, (image, label) in zip(axes, shown, strict=True):
+        ax.imshow(image, aspect="equal", interpolation="nearest")
+        if width <= 40:
+            # Cell borders, so that single tokens can be counted.
+            rows_here = image.shape[0]
+            ax.vlines(np.arange(width + 1) - 0.5, -0.5, rows_here - 0.5, color="white", lw=1)
+            ax.hlines(np.arange(rows_here + 1) - 0.5, -0.5, width - 0.5, color="white", lw=1)
+        ax.set_title(label, fontsize=9, loc="left")
+        ax.set_anchor("W")
+        ax.set_xticks([])
+        ax.set_yticks([])
+        for spine in ax.spines.values():
+            spine.set_visible(False)
+    axes[0].set_ylabel("sequence", fontsize=8)
+    if title:
+        fig.suptitle(title, fontsize=10)
+    return fig
+
+
+def _rgb(color: str) -> tuple[float, float, float]:
+    color = color.lstrip("#")
+    return tuple(int(color[i : i + 2], 16) / 255 for i in (0, 2, 4))  # type: ignore[return-value]

@@ -59,9 +59,12 @@ captum = ["captum==0.9.0"]
 opacus = ["opacus==1.6.0"]
 # --- optional concerns of core topics ----------------------------------------
 onnx = ["onnx>=1.23", "onnxscript>=0.7", "onnxruntime>=1.32"]
+# torch.utils.cpp_extension.load / load_inline build with ninja. A C++ compiler
+# is still needed and cannot come from PyPI (see README).
+cpp = ["ninja>=1.11"]
 # --- everything -------------------------------------------------------------
 all = [
-    "torch-tour[vision,audio,codec,data,ao,tensordict,rl,rec,executorch,captum,opacus,onnx]",
+    "torch-tour[vision,audio,codec,data,ao,tensordict,rl,rec,executorch,captum,opacus,onnx,cpp]",
 ]
 
 [dependency-groups]
@@ -90,6 +93,11 @@ name = "pytorch-cu132"
 url = "https://download.pytorch.org/whl/cu132"
 explicit = true
 
+# After editing this file, regenerate the lock from scratch:
+#   rm uv.lock && uv lock
+# A plain `uv lock` on top of the old lockfile (uv 0.11.32) drops the +cpu and
+# +cu132 variants routed through the cpu/cuda extras below, without any error.
+#
 # With neither extra, packages come from PyPI: a CUDA 13.2 build on Linux and
 # a CPU build on Windows and macOS. The cu132 index has no macOS wheels, hence
 # the marker.

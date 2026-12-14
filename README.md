@@ -49,6 +49,7 @@ uv sync --extra cpu --extra vision --extra captum
 | `cuda` | CUDA 13.2 build of torch from `download.pytorch.org/whl/cu132` (Linux and Windows) |
 | `vision`, `audio`, `codec`, `data`, `ao`, `tensordict`, `rl`, `rec`, `executorch`, `captum`, `opacus` | one ecosystem library each |
 | `onnx` | onnx, onnxscript and onnxruntime for the ONNX export topic |
+| `cpp` | the ninja build tool for the C++ extension topic (a compiler is still needed) |
 | `all` | every extra above except `cpu` and `cuda` |
 
 With neither `cpu` nor `cuda`, torch comes from PyPI: a CUDA build on Linux, a CPU build on Windows and macOS.
@@ -63,11 +64,21 @@ Nothing below is required. A demo that needs a missing tool shows the reason and
 
 | Tool | Needed for | Linux | Windows |
 |---|---|---|---|
-| C++ compiler | the inductor backend of `torch.compile`, AOTInductor, `torch.utils.cpp_extension` | `sudo apt install g++` | Visual Studio Build Tools with the C++ workload and the English language pack; start from a "Developer PowerShell" so `cl.exe` is on PATH |
+| C++ compiler | the inductor backend of `torch.compile`, AOTInductor, `torch.utils.cpp_extension` (which also needs the `cpp` extra for ninja) | `sudo apt install g++` | Visual Studio Build Tools with the C++ workload and the English language pack; start from a "Developer PowerShell" so `cl.exe` is on PATH |
 | FFmpeg (shared libraries, version 4 to 9) | torchcodec video and audio, `torchaudio.load` | `sudo apt install ffmpeg` | `winget install Gyan.FFmpeg.Shared` |
 | NVIDIA GPU and driver | everything marked "CUDA only" | | |
 
 Triton has no Windows wheels, so compiled GPU kernels (`torch.compile` on CUDA) are not officially supported on native Windows.
+
+### Changing dependencies
+
+After editing `pyproject.toml`, regenerate the lockfile from scratch rather than with a plain `uv lock`:
+
+```bash
+rm uv.lock && uv lock
+```
+
+With uv 0.11.32, re-locking on top of the existing lockfile silently drops the `+cpu` and `+cu132` builds that the `cpu` and `cuda` extras select. Check afterwards that `uv export --extra cpu --extra vision` lists `torchvision==...+cpu`.
 
 ## Launch the GUI
 

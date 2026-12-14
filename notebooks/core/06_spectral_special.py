@@ -26,7 +26,9 @@ def _(gui, topic):
 def _(mo):
     f1 = mo.ui.slider(1.0, 60.0, step=0.25, value=5.0, label="f1 (Hz)", show_value=True)
     f2 = mo.ui.slider(1.0, 60.0, step=0.25, value=12.0, label="f2 (Hz)", show_value=True)
-    amplitude2 = mo.ui.slider(0.0, 2.0, step=0.1, value=0.5, label="amplitude of f2", show_value=True)
+    amplitude2 = mo.ui.slider(
+        0.0, 2.0, step=0.1, value=0.5, label="amplitude of f2", show_value=True
+    )
     noise = mo.ui.slider(0.0, 2.0, step=0.1, value=0.2, label="noise", show_value=True)
     mo.hstack([f1, f2, amplitude2, noise], justify="start", gap=2)
     return amplitude2, f1, f2, noise
@@ -102,7 +104,9 @@ def _(gui, topic):
 
 @app.cell
 def _(mo):
-    cutoff = mo.ui.slider(0.02, 0.5, step=0.02, value=0.12, label="cutoff (cycles/pixel)", show_value=True)
+    cutoff = mo.ui.slider(
+        0.02, 0.5, step=0.02, value=0.12, label="cutoff (cycles/pixel)", show_value=True
+    )
     filter_kind = mo.ui.dropdown(["low-pass", "high-pass"], value="low-pass", label="filter")
     mo.hstack([cutoff, filter_kind], justify="start", gap=2)
     return cutoff, filter_kind
@@ -139,7 +143,9 @@ def _(cutoff, filter_kind, gui, mo, topic, viz):
 
 @app.cell
 def _(mo):
-    n_fft = mo.ui.dropdown({"32": 32, "64": 64, "128": 128, "256": 256, "512": 512}, value="128", label="n_fft")
+    n_fft = mo.ui.dropdown(
+        {"32": 32, "64": 64, "128": 128, "256": 256, "512": 512}, value="128", label="n_fft"
+    )
     overlap = mo.ui.dropdown(
         {
             "n_fft / 8": 8,
@@ -176,7 +182,9 @@ def _(gui, mo, n_fft, overlap, topic, viz):
 @app.cell
 def _(mo):
     window_length = mo.ui.slider(8, 128, step=8, value=32, label="length", show_value=True)
-    window_beta = mo.ui.slider(0.0, 20.0, step=1.0, value=12.0, label="kaiser beta", show_value=True)
+    window_beta = mo.ui.slider(
+        0.0, 20.0, step=1.0, value=12.0, label="kaiser beta", show_value=True
+    )
     mo.hstack([window_length, window_beta], justify="start", gap=2)
     return window_beta, window_length
 
@@ -222,7 +230,9 @@ def _(mo):
     )
     sw_length = mo.ui.slider(16, 256, step=16, value=64, label="length", show_value=True)
     sw_beta = mo.ui.slider(0.0, 20.0, step=1.0, value=12.0, label="kaiser beta", show_value=True)
-    sw_std = mo.ui.slider(0.05, 0.4, step=0.05, value=0.15, label="gaussian std / length", show_value=True)
+    sw_std = mo.ui.slider(
+        0.05, 0.4, step=0.05, value=0.15, label="gaussian std / length", show_value=True
+    )
     mo.hstack([shown, sw_length, sw_beta, sw_std], justify="start", gap=2)
     return shown, sw_beta, sw_length, sw_std
 
@@ -258,17 +268,7 @@ def _(gui, mo, shown, sw_beta, sw_length, sw_std, topic, viz):
                     )
                 ),
                 gui.table(_sw["table"]),
-                mo.accordion(
-                    {
-                        "All eleven windows": gui.figure(
-                            viz.tensors.curve_grid(
-                                gui.to_index(_sw["windows"]), _sw["windows"], xlabel="sample"
-                            )
-                        )
-                        if False
-                        else gui.code(topic.all_windows)
-                    }
-                ),
+                mo.accordion({"How each window is built": gui.code(topic.all_windows)}),
             ]
         ),
         note=(

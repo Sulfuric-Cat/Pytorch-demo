@@ -6,10 +6,10 @@ cleanly a finite slice of signal shows its frequencies. The special functions
 are the vocabulary of probability and physics (erf, gamma, Bessel), in forms
 that stay accurate where the textbook formulas overflow or cancel.
 
-Docs: https://docs.pytorch.org/docs/stable/fft.html
-      https://docs.pytorch.org/docs/stable/signal.html
-      https://docs.pytorch.org/docs/stable/special.html
-      https://docs.pytorch.org/docs/stable/torch.html#spectral-ops
+Docs: https://docs.pytorch.org/docs/2.15/fft.html
+      https://docs.pytorch.org/docs/2.15/signal.html
+      https://docs.pytorch.org/docs/2.15/special.html
+      https://docs.pytorch.org/docs/2.15/torch.html#spectral-ops
 """
 
 from __future__ import annotations
@@ -61,10 +61,10 @@ TOPIC = Topic(
         *(Api(f"torch.special.{name}") for name in _SPECIAL.split()),
     ),
     docs=(
-        "https://docs.pytorch.org/docs/stable/fft.html",
-        "https://docs.pytorch.org/docs/stable/signal.html",
-        "https://docs.pytorch.org/docs/stable/special.html",
-        "https://docs.pytorch.org/docs/stable/generated/torch.stft.html",
+        "https://docs.pytorch.org/docs/2.15/fft.html",
+        "https://docs.pytorch.org/docs/2.15/signal.html",
+        "https://docs.pytorch.org/docs/2.15/special.html",
+        "https://docs.pytorch.org/docs/2.15/generated/torch.stft.html",
     ),
 )
 
@@ -582,11 +582,18 @@ def special_gallery(
     if family not in families:
         raise ValueError(f"family must be one of {list(families)}")
     (low, high), functions = families[family]
+    # float64 because several curves (erfcx, gammaln, the Bessel K functions)
+    # span many orders of magnitude, and float32 rounding would show as noise.
     x = torch.linspace(low, high, points, dtype=torch.float64)
     return {
         "family": family,
         "x": x,
+        # Outside a function's domain the result is nan or inf rather than an
+        # error, so every curve can be evaluated on the whole grid and the
+        # plot simply shows a gap there.
         "curves": {name: fn(x) for name, fn in functions.items()},
+        # Returned so that the notebook's dropdown never lists a family that
+        # does not exist.
         "choices": list(families),
     }
 

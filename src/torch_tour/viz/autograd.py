@@ -197,7 +197,12 @@ def curves(
     ax.set_ylabel(ylabel)
     ax.grid(alpha=0.25)
     ax.spines[["top", "right"]].set_visible(False)
-    if len(series) + len(points or {}) > 1:
+    entries = len(series) + len(points or {})
+    if entries > 4:
+        # Many curves leave no empty corner: put the legend beside the axes
+        # instead of on top of the data.
+        ax.legend(frameon=False, fontsize=8, loc="center left", bbox_to_anchor=(1.0, 0.5))
+    elif entries > 1:
         ax.legend(frameon=False, fontsize=8)
     if title:
         ax.set_title(title, fontsize=10)
@@ -228,13 +233,19 @@ def _draw_signed(ax, fig: Figure, data, limit: float, title: str, annotate: bool
 
 
 def signed_heatmap(
-    matrix: torch.Tensor, title: str = "", xlabel: str = "", ylabel: str = ""
+    matrix: torch.Tensor,
+    title: str = "",
+    xlabel: str = "",
+    ylabel: str = "",
+    blocks: Sequence[int] = (),
 ) -> Figure:
     """A Jacobian or Hessian with a diverging color scale centred on zero.
 
     The sign of a derivative matters and zero is a meaningful value (no
     dependence), so white is pinned to zero instead of to the middle of the data
-    range as a sequential colormap would do.
+    range as a sequential colormap would do. `blocks` are the sizes of
+    consecutive groups of rows and columns (for example the parameter counts of
+    each layer of a Hessian); thin lines are drawn between the groups.
     """
     data = to_numpy(matrix.reshape(matrix.shape[0], -1) if matrix.ndim > 1 else matrix[None])
     rows, cols = data.shape
@@ -242,6 +253,11 @@ def signed_heatmap(
     fig = new_figure(min(1.6 + 0.55 * cols, 8.0), min(1.2 + 0.45 * rows, 6.5))
     ax = fig.subplots()
     _draw_signed(ax, fig, data, limit, title, annotate=rows * cols <= 100)
+    edge = 0
+    for size in list(blocks)[:-1]:
+        edge += size
+        ax.axhline(edge - 0.5, color="#333333", linewidth=0.8)
+        ax.axvline(edge - 0.5, color="#333333", linewidth=0.8)
     if xlabel:
         ax.set_xlabel(xlabel, fontsize=8)
     if ylabel:

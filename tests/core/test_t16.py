@@ -18,6 +18,7 @@ def test_dual_tangent_is_a_jacobian_column_and_does_not_outlive_its_level():
         assert torch.allclose(out["tangent = J·v"], _jacobian_at_123()[:, direction])
         assert torch.allclose(out["tangent via enter/exit_dual_level"], out["tangent = J·v"])
     assert out["type(unpack_dual(out))"] == "UnpackedDualTensor"
+    assert out["isinstance(unpacked, UnpackedDualTensor)"] is True
     assert out["unpack_dual of a plain tensor: tangent"] is None
     assert out["tangent of `out` after the level closed"] is None
     assert out["dual shares memory with x"] is True
@@ -89,8 +90,4 @@ def test_old_and_new_api_give_the_same_matrices():
     out = topic.both_apis(n=8)
     assert out["all four Jacobians agree"] is True
     assert out["the two Hessians agree"] is True
-    assert torch.allclose(
-        out["jacobian"],
-        torch.func.jacrev(lambda x: x)(torch.zeros(8)) * 0 + out["jacobian"],
-    )
     assert out["jacobian"].shape == (8, 8)

@@ -120,7 +120,11 @@ def dual_numbers(direction: int = 0) -> dict[str, Any]:
             "type(unpack_dual(out))": type(unpacked).__name__,
             "primal = f(x)": unpacked.primal,
             "tangent = J·v": unpacked.tangent,
-            # The namedtuple also unpacks positionally: primal, tangent = ...
+            # UnpackedDualTensor is a namedtuple, so it also unpacks
+            # positionally: primal, tangent = fwAD.unpack_dual(out)
+            "isinstance(unpacked, UnpackedDualTensor)": isinstance(
+                unpacked, fwAD.UnpackedDualTensor
+            ),
             "it is a (primal, tangent) tuple": isinstance(unpacked, tuple) and len(unpacked) == 2,
             "unpack_dual of a plain tensor: tangent": fwAD.unpack_dual(x).tangent,
             # The primal of the dual is a view of x, not a copy.
@@ -339,8 +343,12 @@ def functional_hessian(n: int = 5, forward_over_reverse: bool = False) -> dict[s
     _load_forward_ad()
     x = torch.linspace(-1.0, 1.0, n)
     if forward_over_reverse:
+        # As with jacobian, forward mode exists only on the vectorized path:
+        # one batched forward pass over the gradient instead of n backward passes.
         hessian = AF.hessian(_coupled, x, vectorize=True, outer_jacobian_strategy="forward-mode")
     else:
+        # The default differentiates the gradient with one more backward pass
+        # per input, which needs the graph of the first pass kept in memory.
         hessian = AF.hessian(_coupled, x)
     expected = (
         torch.diag(6 * x) + torch.diag(torch.ones(n - 1), 1) + torch.diag(torch.ones(n - 1), -1)
@@ -409,10 +417,14 @@ def both_apis(n: int = 16) -> dict[str, Any]:
         return f(inp).pow(2).sum()
 
     def timed(fn: Callable[[], torch.Tensor]) -> tuple[torch.Tensor, float]:
+        # A single call each: enough to show the order of magnitude, far too
+        # little to rank the methods on a shared machine.
         start = time.perf_counter()
         result = fn()
         return result, (time.perf_counter() - start) * 1e3
 
+    # jacrev batches backward passes over outputs, jacfwd batches forward
+    # passes over inputs; for a square Jacobian like this one either will do.
     calls = {
         "autograd.functional.jacobian (Python loop)": lambda: AF.jacobian(f, x),
         "autograd.functional.jacobian(vectorize=True)": lambda: AF.jacobian(f, x, vectorize=True),

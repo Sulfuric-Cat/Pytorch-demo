@@ -167,8 +167,23 @@ def table(
 
 def facts(values: Mapping[str, Any]) -> mo.Html:
     """A dict as a two-column table, for small sets of named results."""
-    lines = "\n".join(f"| {key} | `{_plain(value)}` |" for key, value in values.items())
+    lines = "\n".join(f"| {_cell(key)} | {_code(_plain(value))} |" for key, value in values.items())
     return mo.md(f"| | |\n|:---|:---|\n{lines}")
+
+
+def _cell(text: Any) -> str:
+    # A "|" would end the table cell, and a newline the table row.
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def _code(value: Any) -> str:
+    """`value` as inline code that survives backticks inside it.
+
+    Error messages often quote names in backticks. Markdown lets a code span
+    contain backticks when it is delimited by a longer run of them.
+    """
+    text = _cell(value)
+    return f"`` {text} ``" if "`" in text else f"`{text}`"
 
 
 def tensor(t: torch.Tensor, name: str = "") -> mo.Html:

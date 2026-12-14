@@ -240,8 +240,9 @@ def clipped_gradient(limit: float = 1.0) -> dict[str, Any]:
         @staticmethod
         def forward(ctx, x, limit):
             ctx.limit = limit
-            # view_as: returning the input object itself would make autograd
-            # treat the output as the same tensor as the input.
+            # A fresh view makes the output a tensor of its own. Returning
+            # the input object itself is the convention for in-place Functions
+            # (see mark_dirty below).
             return x.view_as(x)
 
         @staticmethod

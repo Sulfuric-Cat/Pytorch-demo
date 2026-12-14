@@ -33,7 +33,6 @@ from torch.profiler import ProfilerActivity, profile
 from torch.utils import collect_env
 from torch.utils.benchmark import Compare, FuzzedParameter, FuzzedTensor, Fuzzer, Timer
 
-from torch_tour.env import require
 from torch_tour.registry import Api, Topic, demo
 
 TOPIC = Topic(
@@ -331,7 +330,10 @@ def callgrind_counts(number: int = 10, top: int = 8, run: bool = True) -> dict[s
         }
     # collect_baseline=False skips a second valgrind run that measures the empty
     # statement; the Python interpreter overhead then stays in the numbers.
+    # The result is a CallgrindStats object.
     stats = timer.collect_callgrind(number=number, collect_baseline=False)
+    # stats() returns a FunctionCounts table: instructions per C++ function.
+    # inclusive=False counts each function without the functions it calls.
     functions = stats.stats(inclusive=False)
     return {
         "statement": "x + 1",
@@ -343,7 +345,8 @@ def callgrind_counts(number: int = 10, top: int = 8, run: bool = True) -> dict[s
         "instructions per run (denoise=True)": stats.counts(denoise=True) // number,
         "function table type": type(functions).__name__,
         "top functions": [
-            {"instructions": count, "function": name[-90:]}
+            # Entries read "file:function [library]"; the library path is dropped.
+            {"instructions": count, "function": name.split(" [")[0][:100]}
             for count, name in list(functions)[:top]
         ],
     }
@@ -382,8 +385,9 @@ def thread_settings() -> dict[str, Any]:
 def thread_scaling(size: int = 384, max_threads: int = 4, min_run_time: float = 0.05) -> dict:
     """Time one matrix product on 1..max_threads intra-op threads.
 
-    More threads help only while each has enough work: small tensors get slower
-    with threads, and on a shared machine the curve flattens early.
+    More threads help only while each has enough work and a free core: small
+    tensors get slower with threads, and on a machine whose cores are busy with
+    other jobs more threads can be slower than one.
     """
     x = torch.randn(size, size)
     before = torch.get_num_threads()
@@ -447,6 +451,9 @@ def cpu_backends() -> list[dict[str, Any]]:
     """One row per torch.backends module that matters on CPU: is it there, and what for."""
     b = torch.backends
     dsls = b.python_native.available_dsls
+    # Every value is a query; nothing is switched here. What "available" means
+    # differs per backend: compiled into this build (mkl, mkldnn, openmp, nnpack,
+    # kleidiai) or importable at runtime (opt_einsum, the python_native DSLs).
     return [
         {
             "backend": "cpu.get_cpu_capability()",
@@ -594,7 +601,7 @@ def backend_switches(size: int = 64) -> dict[str, Any]:
 
 
 @demo("opt_einsum: the order of contractions")
-def einsum_path(n: int = 200, strategy: str = "auto") -> dict[str, Any]:
+def einsum_path(n: int = 400, strategy: str = "auto") -> dict[str, Any]:
     """Let einsum choose the cheapest order for a chain of three operands.
 
     "ij,jk,kl->il" with a narrow last operand: left to right it multiplies two
@@ -693,6 +700,8 @@ def gpu_backend_flags() -> list[dict[str, Any]]:
     take effect where the backend exists. core/41 changes some of them.
     """
     b = torch.backends
+    # Read-only on purpose: these are process-wide settings, and the two that
+    # matter most for speed (cudnn.benchmark and TF32) also change results.
     return [
         {"flag": "cuda.is_built()", "value": b.cuda.is_built(), "meaning": "compiled with CUDA"},
         {
@@ -855,13 +864,12 @@ def xeon_launcher() -> dict[str, Any]:
         for a in parser._actions
         if a.option_strings and a.dest != "help"
     ]
-    parsed = parser.parse_args(["--ninstances", "2", "--ncores-per-instance", "2", "infer.py"])
+    parsed = parser.parse_args(["--ninstances", "2", "--latency-mode", "infer.py"])
     return {
         "options": options,
-        "example": "python -m torch.backends.xeon.run_cpu --ninstances 2 "
-        "--ncores-per-instance 2 infer.py",
-        "parsed ninstances / ncores_per_instance / program": (
-            f"{parsed.ninstances} / {parsed.ncores_per_instance} / {parsed.program}"
+        "example": "python -m torch.backends.xeon.run_cpu --ninstances 2 --latency-mode infer.py",
+        "parsed ninstances / latency_mode / program": (
+            f"{parsed.ninstances} / {parsed.latency_mode} / {parsed.program}"
         ),
     }
 
@@ -890,11 +898,4 @@ def environment_report() -> dict[str, Any]:
         "is_xpu_available",
         "is_xnnpack_available",
     )
-    out = {name: str(getattr(info, name)) for name in keep}
-    out["pip packages reported"] = len((info.pip_packages or "").splitlines())
-    return out
-
-
-def _unused_capability_check() -> None:
-    """Kept so that `require` stays imported for demos that guard hardware."""
-    require("linux")
+    return {name: str(getattr(info, name)) for name in keep}

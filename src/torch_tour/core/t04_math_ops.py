@@ -232,7 +232,9 @@ def unary_families() -> dict[str, tuple[tuple[float, float], dict[str, Fn]]]:
                 # sgn equals sign for real input and extends it to complex numbers.
                 "sgn": torch.sgn,
                 "signbit": lambda x: torch.signbit(x).float(),
-                "heaviside(x, 0.5)": lambda x: torch.heaviside(x, torch.tensor(0.5)),
+                # The second argument is the value at exactly 0. It must have
+                # the dtype of the first: heaviside does not promote.
+                "heaviside(x, 0.5)": lambda x: torch.heaviside(x, x.new_tensor(0.5)),
                 "copysign(1, x)": lambda x: torch.copysign(torch.ones_like(x), x),
             },
         ),
@@ -243,7 +245,8 @@ def unary_families() -> dict[str, tuple[tuple[float, float], dict[str, Fn]]]:
                 "clamp(x, min=0)": lambda x: torch.clamp(x, min=0),
                 "clip(x, max=0.5)": lambda x: torch.clip(x, max=0.5),
                 # lerp(start, end, w) = start + w * (end - start); here w runs along x.
-                "lerp(-1, 3, x)": lambda x: torch.lerp(torch.tensor(-1.0), torch.tensor(3.0), x),
+                # (Like heaviside, lerp wants all three tensors in one dtype.)
+                "lerp(-1, 3, x)": lambda x: torch.lerp(x.new_tensor(-1.0), x.new_tensor(3.0), x),
                 "deg2rad": torch.deg2rad,
                 "rad2deg": torch.rad2deg,
             },
@@ -257,7 +260,11 @@ def unary_families() -> dict[str, tuple[tuple[float, float], dict[str, Fn]]]:
                 "lgamma": torch.lgamma,
                 "digamma": torch.digamma,
                 "polygamma(1, x)": lambda x: torch.polygamma(1, x),
-                "mvlgamma(x, p=2)": lambda x: torch.mvlgamma(x.clamp(min=0.51), p=2),
+                # mvlgamma is only meaningful for x > (p - 1) / 2. torch does not
+                # check and returns numbers elsewhere, so the rest is masked here.
+                "mvlgamma(x, p=2)": lambda x: torch.where(
+                    x > 0.5, torch.mvlgamma(x, p=2), torch.nan
+                ),
                 "i0": torch.i0,
                 "igamma(2, x)": lambda x: torch.igamma(torch.full_like(x, 2.0), x),
                 "igammac(2, x)": lambda x: torch.igammac(torch.full_like(x, 2.0), x),
@@ -327,11 +334,13 @@ def binary_families() -> dict[str, dict[str, Fn2]]:
 
 
 @demo("Gallery of two-argument functions")
-def binary_gallery(family: str = "arithmetic", points: int = 61) -> dict[str, Any]:
+def binary_gallery(family: str = "arithmetic", points: int = 60) -> dict[str, Any]:
     """Evaluate a family of two-argument functions on a square grid of (x, y)."""
     families = binary_families()
     if family not in families:
         raise ValueError(f"family must be one of {list(families)}")
+    # An even number of points keeps 0 itself off the grid, where div and
+    # fmod would produce inf and nan.
     axis = torch.linspace(-3, 3, points, dtype=torch.float64)
     # indexing="xy": the first output varies along columns, like the x of a plot.
     x, y = torch.meshgrid(axis, axis, indexing="xy")
@@ -548,8 +557,8 @@ def _reductions() -> dict[str, Callable[[torch.Tensor, int | None, bool], Any]]:
         "mode (values)": lambda x, dim, keep: (
             torch.mode(x.flatten()).values if dim is None else torch.mode(x, dim, keep).values
         ),
-        "logsumexp": lambda x, dim, keep: (
-            torch.logsumexp(x, dim=(0, 1) if dim is None else dim, keepdim=keep)
+        "logsumexp": lambda x, dim, keep: torch.logsumexp(
+            x, dim=(0, 1) if dim is None else dim, keepdim=keep
         ),
         "all (x > 0)": lambda x, dim, keep: over(torch.all)(x > 0, dim, keep),
         "any (x > 8)": lambda x, dim, keep: over(torch.any)(x > 8, dim, keep),
@@ -948,9 +957,7 @@ def grids_and_combinations(n: int = 3) -> dict[str, Any]:
         "number of strictly upper entries": upper.shape[1],
         # vander stacks powers of x as columns: the design matrix of a polynomial fit.
         "vander([1, 2, 3], N=3)": torch.vander(torch.tensor([1, 2, 3]), N=3),
-        "vander(..., increasing=True)": torch.vander(
-            torch.tensor([1, 2, 3]), N=3, increasing=True
-        ),
+        "vander(..., increasing=True)": torch.vander(torch.tensor([1, 2, 3]), N=3, increasing=True),
     }
 
 
@@ -974,7 +981,9 @@ def triangles_and_diagonals(offset: int = 0) -> dict[str, torch.Tensor]:
         "diagflat([[1, 2], [3, 4]])": torch.diagflat(torch.tensor([[1, 2], [3, 4]])),
         # diag_embed treats the last dimension as a diagonal and keeps the
         # leading ones as batch: here two 3 x 3 matrices, drawn stacked.
-        "diag_embed([[1, 2, 3], [4, 5, 6]])": torch.diag_embed(torch.tensor([[1, 2, 3], [4, 5, 6]])),
+        "diag_embed([[1, 2, 3], [4, 5, 6]])": torch.diag_embed(
+            torch.tensor([[1, 2, 3], [4, 5, 6]])
+        ),
         "trace(m)": torch.trace(m),
         # block_diag places matrices along the diagonal of a larger one.
         "block_diag(ones(2, 2), [[7]], v)": torch.block_diag(

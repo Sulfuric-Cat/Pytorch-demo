@@ -17,12 +17,14 @@ from torch_tour.viz.common import PALETTE, new_figure, to_numpy
 
 __all__ = [
     "annotated_matrix",
+    "complex_plane",
     "curve_panels",
     "distribution_grid",
     "histogram_grid",
     "loglog_chart",
     "overlaid_histograms",
     "point_clouds",
+    "sparse_layouts",
 ]
 
 
@@ -121,6 +123,7 @@ def loglog_chart(
     title: str = "",
     reference_slopes: Mapping[str, float] | None = None,
     logx: bool = True,
+    xbase: float = 2,
 ) -> Figure:
     """Curves on logarithmic axes, with optional dashed guide lines of a given slope.
 
@@ -153,7 +156,7 @@ def loglog_chart(
             label=label,
         )
     if logx:
-        ax.set_xscale("log", base=2)
+        ax.set_xscale("log", base=xbase)
     ax.set_yscale("log")
     ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)
@@ -238,6 +241,7 @@ def curve_panels(
     panel_width: float = 3.4,
     panel_height: float = 2.6,
     legend: str = "all",
+    logy: bool = False,
 ) -> Figure:
     """Several small line charts: `panels[title][label] = (x, y)`.
 
@@ -281,6 +285,8 @@ def curve_panels(
             )
         for j, (label, value) in enumerate(hlines.get(title, {}).items()):
             ax.axhline(value, color=PALETTE[(j + 3) % len(PALETTE)], linestyle=":", label=label)
+        if logy:
+            ax.set_yscale("log")
         if title in ylims:
             ax.set_ylim(*ylims[title])
         if title in xlabels:
@@ -374,3 +380,139 @@ def _cell(x: float, y: float, color: str):
     from matplotlib.patches import Rectangle
 
     return Rectangle((x - 0.5, y - 0.5), 1, 1, facecolor=color, edgecolor="none")
+
+
+def complex_plane(
+    points: Mapping[str, torch.Tensor] | None = None,
+    paths: Mapping[str, torch.Tensor] | None = None,
+    marks: Mapping[str, complex] | None = None,
+    unit_circle: bool = True,
+    title: str = "",
+) -> Figure:
+    """Complex numbers as points in the plane (real part right, imaginary part up).
+
+    `points` are drawn as connected dots so that a shape keeps its identity
+    under rotation and mirroring, `paths` as trajectories with an arrow-free
+    line and a dot at the end, `marks` as crosses for single reference values.
+    """
+    fig = new_figure(4.6, 4.4)
+    ax = fig.subplots()
+    ax.axhline(0, color="#999999", linewidth=0.8)
+    ax.axvline(0, color="#999999", linewidth=0.8)
+    if unit_circle:
+        angles = np.linspace(0, 2 * np.pi, 200)
+        ax.plot(np.cos(angles), np.sin(angles), color="#999999", linestyle=":", linewidth=1)
+    color = 0
+    for name, values in (points or {}).items():
+        z = to_numpy(values).ravel()
+        ax.plot(z.real, z.imag, "o-", color=PALETTE[color], markersize=4, linewidth=1, label=name)
+        color += 1
+    for name, values in (paths or {}).items():
+        z = to_numpy(values).ravel()
+        ax.plot(z.real, z.imag, "-", color=PALETTE[color], linewidth=1.4, label=name)
+        ax.plot(z.real[:1], z.imag[:1], "s", color=PALETTE[color], markersize=5)
+        ax.plot(z.real[-1:], z.imag[-1:], "o", color=PALETTE[color], markersize=6)
+        color += 1
+    for name, value in (marks or {}).items():
+        ax.plot([value.real], [value.imag], "x", color="black", markersize=9, label=name)
+    ax.set_aspect("equal", adjustable="datalim")
+    ax.set_xlabel("real part")
+    ax.set_ylabel("imaginary part")
+    ax.grid(alpha=0.25)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, fontsize=8)
+    if title:
+        ax.set_title(title, fontsize=10)
+    return fig
+
+
+def _array_rows(ax, array: torch.Tensor, x0: float, top: float, color: str) -> float:
+    """Draw a 1-D or 2-D array as a grid of numbered cells; return its width."""
+    from matplotlib.patches import Rectangle
+
+    grid = array.reshape(1, -1) if array.ndim == 1 else array
+    for r in range(grid.shape[0]):
+        for c in range(grid.shape[1]):
+            value = grid[r, c].item()
+            faint = array.is_floating_point() and value == 0
+            ax.add_patch(
+                Rectangle(
+                    (x0 + c, top - r - 1),
+                    1,
+                    1,
+                    facecolor="white" if faint else color,
+                    edgecolor="#666666",
+                    linewidth=0.6,
+                )
+            )
+            text = f"{value:g}"
+            ax.text(
+                x0 + c + 0.5,
+                top - r - 0.5,
+                text,
+                ha="center",
+                va="center",
+                fontsize=7.5,
+                color="#aaaaaa" if faint else "black",
+            )
+    return float(grid.shape[1])
+
+
+def sparse_layouts(result: Mapping[str, Any]) -> Figure:
+    """The dense matrix next to the arrays each sparse layout stores for it.
+
+    Index arrays are grey, stored values are colored; block layouts show their
+    values as small dense tiles, including the zeros inside a stored block.
+    """
+    dense, layouts, block = result["dense"], result["layouts"], int(result["block"])
+    index_color, value_color = "#dddddd", "#9fd3f2"
+    rows, cols = dense.shape
+
+    def height(parts: Mapping[str, torch.Tensor]) -> float:
+        total = 0.0
+        for array in parts.values():
+            total += (array.shape[-2] if array.ndim >= 2 else 1) + 0.6
+        return total
+
+    heights = [height(parts) + 0.8 for parts in layouts.values()]
+    fig = new_figure(9.6, 0.27 * sum(heights) + 0.4)
+    grid = fig.add_gridspec(len(layouts), 2, width_ratios=[1.2, 2.4], height_ratios=heights)
+
+    ax = fig.add_subplot(grid[:, 0])
+    _array_rows(ax, dense, 0, rows, value_color)
+    for r in range(0, rows + 1, block):
+        ax.plot([0, cols], [r, r], color="black", linewidth=1.4)
+    for c in range(0, cols + 1, block):
+        ax.plot([c, c], [0, rows], color="black", linewidth=1.4)
+    for r in range(rows):
+        ax.text(-0.3, rows - r - 0.5, str(r), ha="right", va="center", fontsize=7, color="#666666")
+    for c in range(cols):
+        ax.text(c + 0.5, rows + 0.2, str(c), ha="center", va="bottom", fontsize=7, color="#666666")
+    ax.set_xlim(-1, cols + 0.2)
+    ax.set_ylim(-0.5, rows + 1)
+    ax.set_aspect("equal")
+    ax.axis("off")
+    ax.set_title(f"dense matrix ({block}x{block} blocks outlined)", fontsize=9)
+
+    for i, (name, parts) in enumerate(layouts.items()):
+        ax = fig.add_subplot(grid[i, 1])
+        top, widest = heights[i] - 0.8, 0.0
+        for label, array in parts.items():
+            is_values = label.startswith("values")
+            rows_here = array.shape[-2] if array.ndim >= 2 else 1
+            ax.text(-0.4, top - rows_here / 2, label, ha="right", va="center", fontsize=8)
+            if array.ndim == 3:
+                x = 0.0
+                for tile in array:
+                    x += _array_rows(ax, tile, x, top, value_color) + 0.5
+                widest = max(widest, x)
+            else:
+                color = value_color if is_values else index_color
+                widest = max(widest, _array_rows(ax, array, 0, top, color))
+            top -= rows_here + 0.6
+        ax.set_xlim(-6.0, max(widest, 12) + 0.5)
+        ax.set_ylim(top, heights[i] - 0.3)
+        ax.set_aspect("equal", adjustable="box", anchor="W")
+        ax.axis("off")
+        ax.set_title(name, fontsize=9, loc="left")
+    return fig

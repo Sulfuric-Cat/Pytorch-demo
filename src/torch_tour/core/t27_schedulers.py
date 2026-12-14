@@ -12,7 +12,9 @@ Docs: https://docs.pytorch.org/docs/2.15/optim.html#how-to-adjust-learning-rate
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import functools
 import math
 import tempfile
 import warnings
@@ -79,6 +81,45 @@ TOPIC = Topic(
 )
 
 
+@contextlib.contextmanager
+def _one_thread() -> Iterator[None]:
+    """Run the enclosed tiny-model code on a single thread.
+
+    For tensors this small the arithmetic costs less than handing work to the
+    thread pool, and when other processes compete for the cores those hand-offs
+    can stall: the same loop was measured at 0.1 s on one thread and over 10 s
+    on four on a busy machine. The thread count is process-wide state, so it is
+    always put back.
+    """
+    threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        yield
+    finally:
+        torch.set_num_threads(threads)
+
+
+def _one_thread_per_step(fn: Callable[..., Iterator[Any]]) -> Callable[..., Iterator[Any]]:
+    """Make a training generator compute each step inside `_one_thread`.
+
+    The count is restored before every `yield`, so the code that consumes the
+    records (plotting, other notebook cells) never sees the changed setting,
+    even if it stops iterating half-way.
+    """
+
+    @functools.wraps(fn)
+    def stepwise(*args: Any, **kwargs: Any) -> Iterator[Any]:
+        steps = fn(*args, **kwargs)
+        while True:
+            with _one_thread():
+                record = next(steps, None)
+            if record is None:
+                return
+            yield record
+
+    return stepwise
+
+
 def _optimizer(lr: float = 0.1, momentum: float = 0.9, groups: int = 1) -> torch.optim.SGD:
     """A throwaway optimizer: a scheduler only needs something whose lr it can set."""
     params = [{"params": [nn.Parameter(torch.zeros(1))]} for _ in range(groups)]
@@ -87,7 +128,7 @@ def _optimizer(lr: float = 0.1, momentum: float = 0.9, groups: int = 1) -> torch
 
 def _trace(
     optimizer: torch.optim.Optimizer,
-    scheduler: Any,
+    scheduler: lr_scheduler.LRScheduler,
     steps: int,
     metric: Callable[[int], float] | None = None,
     key: str = "lr",
@@ -173,7 +214,7 @@ def scheduler_gallery(
     # ReduceLROnPlateau is the odd one out: it reacts to a number you pass in.
     # Here the "validation loss" improves for the first third and then stalls.
     optimizer = _optimizer(base_lr)
-    plateau = s.ReduceLROnPlateau(optimizer, mode="min", factor=gamma, patience=5)
+    plateau = s.ReduceLROnPlateau(optimizer, mode="min", factor=gamma, patience=5, min_lr=eta_min)
     curves["ReduceLROnPlateau"] = _trace(
         optimizer, plateau, steps, metric=lambda step: max(1.0 - step / (steps / 3), 0.2)
     )
@@ -215,7 +256,8 @@ def warmup_cosine(
 
     def closed_form(step: int) -> float:
         if step < warmup:
-            return (step + 1) / warmup
+            # LinearLR's ramp: from 1 / warmup at step 0 to 1 at step `warmup`.
+            return 1 / warmup + (1 - 1 / warmup) * step / warmup
         progress = (step - warmup) / max(steps - warmup, 1)
         floor = eta_min / base_lr
         return floor + (1 - floor) * 0.5 * (1 + math.cos(math.pi * progress))
@@ -377,7 +419,7 @@ def step_order() -> dict[str, Any]:
                 optimizer.step()
                 if not scheduler_first:
                     scheduler.step()
-        return used, [str(w.message).split(".")[0] for w in caught]
+        return used, [str(w.message).split(". ")[0] for w in caught]
 
     out["lr used, optimizer first"], _ = run(scheduler_first=False)
     # Stepping the scheduler first skips the first value of the schedule: no
@@ -392,6 +434,8 @@ def step_order() -> dict[str, Any]:
     # get_last_lr() returns what the scheduler last wrote: one value per
     # parameter group. It is the same number as param_group["lr"].
     out["get_last_lr()"] = scheduler.get_last_lr()
+    # Every scheduler, ReduceLROnPlateau included, derives from one base class.
+    out["isinstance(scheduler, LRScheduler)"] = isinstance(scheduler, lr_scheduler.LRScheduler)
     out["param_groups lr"] = [group["lr"] for group in optimizer.param_groups]
     # The scheduler's step counter; it started at 0 when the scheduler was built.
     out["last_epoch after one step"] = scheduler.last_epoch
@@ -557,7 +601,9 @@ def named_parameter_state() -> dict[str, Any]:
     optimizer.step()
     saved = copy.deepcopy(optimizer.state_dict())
     weight_buffer = saved["state"][0]["momentum_buffer"]
-    out: dict[str, Any] = {"param_names in the saved state": saved["param_groups"][0]["param_names"]}
+    out: dict[str, Any] = {
+        "param_names in the saved state": saved["param_groups"][0]["param_names"]
+    }
 
     def by_name(lookup: dict[str, str]) -> Callable[[torch.optim.Optimizer, dict], dict]:
         """A hook that fills each parameter's state from the saved entry named by `lookup`."""
@@ -637,7 +683,9 @@ def averaging_functions(decay: float = 0.9) -> dict[str, Any]:
     averages = {
         "SWA (default)": u.AveragedModel(model),
         "SWA, get_swa_avg_fn()": u.AveragedModel(model, avg_fn=u.get_swa_avg_fn()),
-        "SWA, get_swa_multi_avg_fn()": u.AveragedModel(model, multi_avg_fn=u.get_swa_multi_avg_fn()),
+        "SWA, get_swa_multi_avg_fn()": u.AveragedModel(
+            model, multi_avg_fn=u.get_swa_multi_avg_fn()
+        ),
         "EMA, get_ema_avg_fn(decay)": u.AveragedModel(model, avg_fn=u.get_ema_avg_fn(decay)),
         "EMA, get_ema_multi_avg_fn(decay)": u.AveragedModel(
             model, multi_avg_fn=u.get_ema_multi_avg_fn(decay)
@@ -698,6 +746,7 @@ def _flat(module: nn.Module) -> torch.Tensor:
     slow=True,
     fast={"steps": 60, "swa_start": 30},
 )
+@_one_thread_per_step
 def swa_training(
     steps: int = 300,
     swa_start: int = 150,
@@ -722,7 +771,9 @@ def swa_training(
     val_x, val_y = x[order[200:]], y[order[200:]]
 
     torch.manual_seed(seed)
-    model = nn.Sequential(nn.Linear(2, 16), nn.Tanh(), nn.Linear(16, 16), nn.Tanh(), nn.Linear(16, 2))
+    model = nn.Sequential(
+        nn.Linear(2, 16), nn.Tanh(), nn.Linear(16, 16), nn.Tanh(), nn.Linear(16, 2)
+    )
     loss_fn = nn.CrossEntropyLoss()
     optimizer = torch.optim.SGD(model.parameters(), lr=lr)
 
@@ -814,30 +865,34 @@ def summarize_averaging(records: list[AveragingStep], last: int = 50) -> list[di
 
 
 @demo("update_bn: batch-norm statistics of an averaged model")
-def update_bn_effect(steps: int = 80, seed: int = 0) -> dict[str, Any]:
+def update_bn_effect(steps: int = 80, lr: float = 0.5, seed: int = 0) -> dict[str, Any]:
     """Why an averaged model with BatchNorm needs one more pass over the data.
 
-    BatchNorm's running mean and variance describe the activations of the
-    weights they were collected with. The averaged model has new weights but
-    still carries the statistics that were copied when it was created, so in
-    eval mode it normalises with numbers that do not fit. `update_bn` resets
-    them and recomputes them with one pass over the training data.
+    BatchNorm's running mean and variance describe the activations produced by
+    the weights they were collected with. The averaged model has other weights:
+    by default its buffers are simply copied from the last model it was shown,
+    so in eval mode it normalises with statistics that belong to a different
+    network. `update_bn` recomputes them with one pass over the training data.
     """
     x, y = data.moons(400, noise=0.2, seed=seed)
+    g = torch.Generator().manual_seed(seed)
     torch.manual_seed(seed)
-    model = nn.Sequential(
-        nn.Linear(2, 32), nn.BatchNorm1d(32), nn.ReLU(), nn.Linear(32, 2)
-    )
+    model = nn.Sequential(nn.Linear(2, 32), nn.BatchNorm1d(32), nn.ReLU(), nn.Linear(32, 2))
     loss_fn = nn.CrossEntropyLoss()
-    optimizer = torch.optim.SGD(model.parameters(), lr=0.2, momentum=0.9)
-    # Created before training: its BatchNorm buffers are those of the untrained model.
+    optimizer = torch.optim.SGD(model.parameters(), lr=lr, momentum=0.9)
     swa_model = swa_utils.AveragedModel(model)
-    for step in range(steps):
-        optimizer.zero_grad()
-        loss_fn(model(x), y).backward()
-        optimizer.step()
-        if step >= steps // 2:
-            swa_model.update_parameters(model)
+    # The alternative: treat buffers like weights and average them as well.
+    swa_with_buffers = swa_utils.AveragedModel(model, use_buffers=True)
+    with _one_thread():
+        for step in range(steps):
+            # Small batches and a high lr: the last model is far from the average.
+            batch = torch.randint(0, len(x), (32,), generator=g)
+            optimizer.zero_grad()
+            loss_fn(model(x[batch]), y[batch]).backward()
+            optimizer.step()
+            if step >= steps // 2:
+                swa_model.update_parameters(model)
+                swa_with_buffers.update_parameters(model)
 
     def evaluate(module: nn.Module) -> dict[str, float]:
         module.eval()
@@ -849,21 +904,35 @@ def update_bn_effect(steps: int = 80, seed: int = 0) -> dict[str, Any]:
         }
 
     bn = swa_model.module[1]
-    stale_mean = bn.running_mean.clone()
-    before = evaluate(swa_model)
-    # update_bn feeds the first element of each batch through the model in
-    # train mode, so a loader that yields (input, target) pairs works as is.
-    loader = DataLoader(TensorDataset(x, y), batch_size=100)
-    swa_utils.update_bn(loader, swa_model)
-    after = evaluate(swa_model)
-    return {
-        "trained model": evaluate(model),
-        "SWA model before update_bn": before,
-        "SWA model after update_bn": after,
-        "running_mean was still the initial zeros": bool((stale_mean == 0).all()),
-        "running_mean changed by update_bn": float((bn.running_mean - stale_mean).abs().max()),
-        # use_buffers=True is the alternative: buffers are averaged like weights.
-        "AveragedModel(use_buffers=True) averages buffers too": "use_buffers" in repr(
-            swa_utils.AveragedModel.__init__.__code__.co_varnames
+    with torch.no_grad():
+        # What the averaged first layer really feeds into its BatchNorm.
+        activations = swa_model.module[0](x)
+    true_mean, true_var = activations.mean(dim=0), activations.var(dim=0)
+
+    def mismatch() -> dict[str, float]:
+        return {
+            "max |running_mean - true mean|": float((bn.running_mean - true_mean).abs().max()),
+            "max |running_var - true variance|": float((bn.running_var - true_var).abs().max()),
+        }
+
+    out: dict[str, Any] = {
+        "buffers equal the last model's (use_buffers=False)": bool(
+            torch.equal(bn.running_mean, model[1].running_mean)
         ),
+        "buffers equal the last model's (use_buffers=True)": bool(
+            torch.equal(swa_with_buffers.module[1].running_mean, model[1].running_mean)
+        ),
+        "statistics before update_bn": mismatch(),
+        "SWA model before update_bn": evaluate(swa_model),
     }
+    # update_bn feeds the first element of each batch through the model in
+    # train mode, so a loader of (input, target) pairs works as is. The whole
+    # set goes in as one batch here: the data is sorted by class, and averaging
+    # the variances of single-class batches would not give the overall variance.
+    loader = DataLoader(TensorDataset(x, y), batch_size=len(x))
+    swa_utils.update_bn(loader, swa_model)
+    out["statistics after update_bn"] = mismatch()
+    out["SWA model after update_bn"] = evaluate(swa_model)
+    out["SWA model with use_buffers=True"] = evaluate(swa_with_buffers)
+    out["last raw model"] = evaluate(model)
+    return out

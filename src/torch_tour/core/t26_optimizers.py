@@ -11,9 +11,10 @@ Docs: https://docs.pytorch.org/docs/2.15/optim.html
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import inspect
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import torch
@@ -105,6 +106,24 @@ TOPIC = Topic(
 )
 
 Surface = Callable[[torch.Tensor], torch.Tensor]
+
+
+@contextlib.contextmanager
+def _one_thread() -> Iterator[None]:
+    """Run the enclosed tiny-model code on a single thread.
+
+    For tensors this small the arithmetic costs less than handing work to the
+    thread pool, and when other processes compete for the cores those hand-offs
+    can stall: the same loop was measured at 0.1 s on one thread and over 10 s
+    on four on a busy machine. The thread count is process-wide state, so it is
+    always put back.
+    """
+    threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        yield
+    finally:
+        torch.set_num_threads(threads)
 
 
 def loss_surface(name: str, condition: float = 20.0) -> dict[str, Any]:
@@ -384,12 +403,13 @@ def muon_and_adafactor(rows: int = 64, cols: int = 32, ns_steps: int = 5) -> dic
     optim_adamw = torch.optim.AdamW(others, lr=3e-4, weight_decay=0.01)
     x = torch.randn(32, 8, generator=g)
     loss_before = float(model(x).square().mean().detach())
-    for _ in range(10):
-        optim_muon.zero_grad()
-        optim_adamw.zero_grad()
-        model(x).square().mean().backward()
-        optim_muon.step()
-        optim_adamw.step()
+    with _one_thread():
+        for _ in range(10):
+            optim_muon.zero_grad()
+            optim_adamw.zero_grad()
+            model(x).square().mean().backward()
+            optim_muon.step()
+            optim_adamw.step()
     out["two optimizers, one model: parameters handled"] = {
         "Muon": len(matrices),
         "AdamW": len(others),
@@ -706,10 +726,11 @@ def _train_briefly(
             p.copy_(torch.randn(p.shape, generator=g) * 0.3)
     x, y = torch.randn(32, 6, generator=g), torch.randn(32, 3, generator=g)
     optimizer = cls(model.parameters(), **options)
-    for _ in range(steps):
-        optimizer.zero_grad()
-        nn.functional.mse_loss(model(x), y).backward()
-        optimizer.step()
+    with _one_thread():
+        for _ in range(steps):
+            optimizer.zero_grad()
+            nn.functional.mse_loss(model(x), y).backward()
+            optimizer.step()
     return torch.cat([p.detach().flatten() for p in model.parameters()])
 
 

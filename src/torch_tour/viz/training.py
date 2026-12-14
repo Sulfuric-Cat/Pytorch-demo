@@ -276,18 +276,6 @@ def boundary_grid(
         cmap=cmap,
         alpha=0.25,
     )
-    ax.scatter(
-        to_numpy(x[:, 0]),
-        to_numpy(x[:, 1]),
-        c=to_numpy(y),
-        cmap=cmap,
-        vmin=0,
-        vmax=classes - 1,
-        s=11,
-        edgecolors="white",
-        linewidths=0.3,
-        label="train",
-    )
     if extra is not None:
         ex, ey = extra
         colors = [PALETTE[int(label)] for label in ey.tolist()]
@@ -300,6 +288,20 @@ def boundary_grid(
             linewidths=0.9,
             label="validation",
         )
+    ax.scatter(
+        to_numpy(x[:, 0]),
+        to_numpy(x[:, 1]),
+        c=to_numpy(y),
+        cmap=cmap,
+        vmin=0,
+        vmax=classes - 1,
+        s=16,
+        edgecolors="white",
+        linewidths=0.3,
+        label="train",
+        zorder=3,
+    )
+    if extra is not None:
         ax.legend(frameon=False, fontsize=7, loc="upper right")
     ax.set_xticks([])
     ax.set_yticks([])

@@ -22,12 +22,16 @@ __all__ = [
     "cell_panels",
     "curve_grid",
     "factor_heatmaps",
+    "image_panels",
     "labeled_strips",
     "line_panels",
+    "low_rank_figure",
     "pieces_figure",
     "reduction_figure",
     "signed_heatmaps",
+    "spectrogram_figure",
     "stride_map",
+    "xy_curves",
 ]
 
 _GREY = "#E6E6E6"
@@ -360,19 +364,40 @@ def reduction_figure(
         span = (high - low) or 1.0
         return [[_GREY if x != x else cmap((x - low) / span) for x in row] for row in v.tolist()]
 
-    cell = 0.5
-    fig = new_figure(min((cols + 1) * cell + 2.2, 11.0), (rows + 1) * cell + 1.1)
-    axes = fig.subplots(2, 2, width_ratios=[cols, 1], height_ratios=[rows, 1])
-    _draw_cells(axes[0, 0], m.tolist(), colored(m))
-    axes[0, 0].set_title(f"x  {tuple(m.shape)}", fontsize=9)
+    # One axes for the three grids: the reduced row and column then line up
+    # with the columns and rows they summarise.
+    gap = 0.5
+    span_x, span_y = cols + gap + 1, rows + gap + 1
+    cell = min(0.5, 10.5 / span_x)
+    fig = new_figure(span_x * cell + 1.6, span_y * cell + 0.75)
+    ax = fig.subplots()
     right = over_cols.detach().cpu().double().reshape(rows, 1)
-    _draw_cells(axes[0, 1], right.tolist(), colored(right))
-    axes[0, 1].set_title(f"{name}(dim=1)", fontsize=9)
     below = over_rows.detach().cpu().double().reshape(1, cols)
-    _draw_cells(axes[1, 0], below.tolist(), colored(below))
-    axes[1, 0].set_xlabel(f"{name}(dim=0)", fontsize=9)
-    axes[1, 1].axis("off")
+    _draw_cells(ax, m.tolist(), colored(m))
+    _draw_cells(ax, right.tolist(), colored(right), origin=(cols + gap, 0))
+    _draw_cells(ax, below.tolist(), colored(below), origin=(0, rows + gap), frame=(span_x, span_y))
+    ax.set_title(f"x  {tuple(m.shape)}", fontsize=9, loc="left")
+    ax.text(span_x + 0.15, rows / 2, f"{name}(dim=1)", fontsize=9, va="center")
+    ax.text(cols / 2, span_y + 0.15, f"{name}(dim=0)", fontsize=9, ha="center", va="top")
     return fig
+
+
+def _robust_limits(values: torch.Tensor) -> tuple[float, float] | None:
+    """y limits that follow the bulk of a curve and cut off its poles.
+
+    tan or digamma shoot off to huge values near a pole; scaling the axis to
+    those few points would flatten everything else into a line.
+    """
+    y = values.detach().to(torch.float64).flatten()
+    y = y[torch.isfinite(y)]
+    if y.numel() < 2:
+        return None
+    q_low, q_high = torch.quantile(y, torch.tensor([0.02, 0.98], dtype=torch.float64)).tolist()
+    span = (q_high - q_low) or 1.0
+    low = max(float(y.min()), q_low - 0.5 * span)
+    high = min(float(y.max()), q_high + 0.5 * span)
+    margin = 0.06 * ((high - low) or 1.0)
+    return low - margin, high + margin
 
 
 def curve_grid(
@@ -402,6 +427,10 @@ def curve_grid(
         ax.plot(xs, ys, color=PALETTE[0], linewidth=1.6)
         if ylim is not None:
             ax.set_ylim(*ylim)
+        else:
+            limits = _robust_limits(curves[name])
+            if limits is not None:
+                ax.set_ylim(*limits)
         ax.set_title(name, fontsize=8.5)
         ax.tick_params(labelsize=7)
         ax.grid(alpha=0.2)
@@ -418,7 +447,7 @@ def line_panels(
 
     Each panel is a dict: `x`, `series` (name -> y values), and optionally
     `title`, `xlabel`, `ylabel`, `logx`, `logy`, `ylim`, `xlim`, `markers`,
-    `vlines` (x positions to mark). Series get the palette colors in order and
+    `vlines` (x positions to mark) and `scatter` (name -> (x, y) drawn as dots). Series get the palette colors in order and
     a legend whenever a panel has more than one.
     """
     columns = min(columns, len(panels))
@@ -442,6 +471,16 @@ def line_panels(
                 marker="o" if panel.get("markers") else None,
                 markersize=3.5,
             )
+        offset = len(panel["series"])
+        for j, (name, (px, py)) in enumerate(panel.get("scatter", {}).items()):
+            ax.scatter(
+                to_numpy(torch.as_tensor(px).to(torch.float64)),
+                to_numpy(torch.as_tensor(py).to(torch.float64)),
+                label=name,
+                color=PALETTE[(offset + j) % len(PALETTE)],
+                s=14,
+                zorder=3,
+            )
         for position in panel.get("vlines", ()):
             ax.axvline(position, color="#888888", linewidth=0.9, linestyle="--")
         if panel.get("logx"):
@@ -458,8 +497,9 @@ def line_panels(
         ax.tick_params(labelsize=7.5)
         ax.grid(alpha=0.25)
         ax.spines[["top", "right"]].set_visible(False)
-        if len(panel["series"]) > 1:
-            ax.legend(frameon=False, fontsize=7.5, ncols=2 if len(panel["series"]) > 5 else 1)
+        entries = len(panel["series"]) + len(panel.get("scatter", {}))
+        if entries > 1:
+            ax.legend(frameon=False, fontsize=7.5, ncols=2 if entries > 5 else 1)
     return fig
 
 
@@ -471,12 +511,15 @@ def signed_heatmaps(
     ylabel: str = "",
     annotate: bool = False,
     shared_scale: bool = False,
+    robust: float = 0.0,
 ) -> Figure:
     """Matrices with positive and negative entries, on a diverging scale centred at zero.
 
     White is zero, blue negative, red positive, so sign and size can be read at
-    a glance. Each panel has its own symmetric range unless `shared_scale`.
-    Complex tensors are shown by magnitude.
+    a glance. Each panel has its own symmetric range unless `shared_scale`;
+    `robust=0.9` clips that range at the 90th percentile of the magnitudes, for
+    surfaces with poles (larger values saturate).
+    Complex tensors are shown by magnitude. Cells without a value (nan) stay grey.
     """
     names = list(panels)
     columns = min(columns, max(len(names), 1))
@@ -496,8 +539,17 @@ def signed_heatmaps(
         ax.axis("on")
         data = grids[name]
         finite = data[(data == data) & (abs(data) != float("inf"))]
-        limit = everything if shared_scale else (float(abs(finite).max()) if finite.size else 1.0)
+        if shared_scale:
+            limit = everything
+        elif finite.size and robust:
+            # Near a pole (x / y around y = 0) a few cells dwarf the rest; a
+            # percentile keeps the color range on the bulk of the surface.
+            ordered = sorted(abs(finite).ravel().tolist())
+            limit = ordered[int(robust * (len(ordered) - 1))]
+        else:
+            limit = float(abs(finite).max()) if finite.size else 1.0
         limit = limit or 1.0
+        ax.set_facecolor(_GREY)
         image = ax.imshow(
             data,
             cmap="RdBu_r",
@@ -578,4 +630,164 @@ def factor_heatmaps(
         ax.set_title(f"{name}\n|max| {limit:.2g}", fontsize=8.5)
     if title:
         fig.suptitle(title, fontsize=10)
+    return fig
+
+
+def xy_curves(
+    curves: Mapping[str, tuple[torch.Tensor, torch.Tensor]],
+    title: str = "",
+    xlabel: str = "",
+    ylabel: str = "",
+    dots: bool = False,
+    size: float = 4.2,
+) -> Figure:
+    """Curves or point clouds in the plane, drawn with equal axis scales.
+
+    Equal scales matter here: a circle must look like a circle for unit balls,
+    rotations and eigenvalues in the complex plane to read correctly.
+    """
+    fig = new_figure(size + (1.4 if len(curves) > 1 else 0.0), size)
+    ax = fig.subplots()
+    ax.axhline(0, color="#BBBBBB", linewidth=0.6)
+    ax.axvline(0, color="#BBBBBB", linewidth=0.6)
+    for i, (name, (x, y)) in enumerate(curves.items()):
+        xs = to_numpy(torch.as_tensor(x).to(torch.float64))
+        ys = to_numpy(torch.as_tensor(y).to(torch.float64))
+        color = PALETTE[i % len(PALETTE)]
+        if dots:
+            ax.scatter(xs, ys, s=10, color=color, label=name, alpha=0.8, linewidths=0)
+        else:
+            ax.plot(xs, ys, color=color, linewidth=1.6, label=name)
+    ax.set_aspect("equal", adjustable="datalim")
+    ax.set_xlabel(xlabel, fontsize=8.5)
+    ax.set_ylabel(ylabel, fontsize=8.5)
+    ax.tick_params(labelsize=7.5)
+    ax.grid(alpha=0.25)
+    ax.spines[["top", "right"]].set_visible(False)
+    if len(curves) > 1:
+        ax.legend(frameon=False, fontsize=8, loc="center left", bbox_to_anchor=(1.0, 0.5))
+    if title:
+        ax.set_title(title, fontsize=9.5)
+    return fig
+
+
+def low_rank_figure(result: Mapping[str, Any]) -> Figure:
+    """An image, its rank-k approximation, what was lost, and the singular values.
+
+    Takes the dict returned by `t05_linalg.low_rank_image`. The two images share
+    one grey scale so they can be compared; the difference has its own
+    diverging scale because it is signed and much smaller.
+    """
+    image = to_numpy(result["image"])
+    approximation = to_numpy(result["approximation"])
+    difference = to_numpy(result["difference"])
+    singular = result["singular values"].detach().to(torch.float64)
+    rank = int(result["rank"])
+    low, high = float(image.min()), float(image.max())
+
+    fig = new_figure(10.5, 2.9)
+    axes = fig.subplots(1, 4, width_ratios=[1, 1, 1.12, 1.5])
+    axes[0].imshow(image, cmap="gray", vmin=low, vmax=high, interpolation="nearest")
+    axes[0].set_title("original", fontsize=9.5)
+    axes[1].imshow(approximation, cmap="gray", vmin=low, vmax=high, interpolation="nearest")
+    axes[1].set_title(f"rank {rank}", fontsize=9.5)
+    limit = float(abs(difference).max()) or 1.0
+    shown = axes[2].imshow(
+        difference, cmap="RdBu_r", vmin=-limit, vmax=limit, interpolation="nearest"
+    )
+    axes[2].set_title(f"difference (error {result['relative error']:.1%})", fontsize=9.5)
+    bar = fig.colorbar(shown, ax=axes[2], shrink=0.8, pad=0.03)
+    bar.ax.tick_params(labelsize=6.5)
+    for ax in axes[:3]:
+        ax.set_xticks([])
+        ax.set_yticks([])
+
+    ax = axes[3]
+    index = torch.arange(1, singular.numel() + 1)
+    # Singular values at rounding level would stretch the log axis for nothing.
+    floor = float(singular.max()) * 1e-8
+    kept = to_numpy(singular.clamp(min=floor))
+    ax.plot(to_numpy(index[:rank]), kept[:rank], color=PALETTE[0], linewidth=1.8, label="kept")
+    ax.plot(
+        to_numpy(index[rank - 1 :]),
+        kept[rank - 1 :],
+        color=PALETTE[7],
+        linewidth=1.8,
+        label="dropped",
+    )
+    ax.axvline(rank, color="#888888", linewidth=0.9, linestyle="--")
+    ax.set_yscale("log")
+    ax.set_xlabel("index", fontsize=8.5)
+    ax.set_title("singular values", fontsize=9.5)
+    ax.tick_params(labelsize=7.5)
+    ax.grid(alpha=0.25)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, fontsize=8)
+    return fig
+
+
+def image_panels(
+    panels: Mapping[str, torch.Tensor],
+    cmaps: Mapping[str, str] | None = None,
+    share: Sequence[str] = (),
+) -> Figure:
+    """2-D tensors as images in a row.
+
+    Panels named in `share` use one common value range, so brightness can be
+    compared between them (an image and its filtered version); every other
+    panel is scaled on its own. Default colormap: grey.
+    """
+    cmaps = cmaps or {}
+    names = list(panels)
+    data = {name: to_numpy(panels[name]) for name in names}
+    shared = [data[name] for name in share if name in data]
+    low = min((float(d.min()) for d in shared), default=0.0)
+    high = max((float(d.max()) for d in shared), default=1.0)
+    fig = new_figure(min(2.7 * len(names), 11.0), 2.95)
+    axes = fig.subplots(1, len(names), squeeze=False)[0]
+    for ax, name in zip(axes, names, strict=True):
+        limits = {"vmin": low, "vmax": high} if name in share else {}
+        ax.imshow(data[name], cmap=cmaps.get(name, "gray"), interpolation="nearest", **limits)
+        ax.set_title(name, fontsize=9.5)
+        ax.set_xticks([])
+        ax.set_yticks([])
+    return fig
+
+
+def spectrogram_figure(result: Mapping[str, Any], dynamic_range: float = 80.0) -> Figure:
+    """A waveform with its spectrogram underneath, on a shared time axis.
+
+    Takes the dict returned by `t06_spectral_special.spectrogram`. Loudness is
+    in decibels on one sequential scale; everything more than `dynamic_range`
+    dB below the peak is drawn as the darkest color.
+    """
+    decibels = to_numpy(result["decibels"])
+    times = to_numpy(result["frame times"])
+    freqs = to_numpy(result["bin frequencies"])
+    fig = new_figure(8.5, 4.6)
+    top, bottom = fig.subplots(2, 1, height_ratios=[1, 3], sharex=True)
+    top.plot(to_numpy(result["time"]), to_numpy(result["signal"]), color=PALETTE[0], linewidth=0.6)
+    top.set_ylabel("signal", fontsize=8.5)
+    top.tick_params(labelsize=7.5)
+    top.spines[["top", "right"]].set_visible(False)
+
+    peak = float(decibels.max())
+    # Each frame covers one hop; centre the cells on the frame times.
+    step = float(times[1] - times[0]) if len(times) > 1 else 1.0
+    image = bottom.imshow(
+        decibels,
+        origin="lower",
+        aspect="auto",
+        cmap="magma",
+        vmin=peak - dynamic_range,
+        vmax=peak,
+        extent=(times[0] - step / 2, times[-1] + step / 2, freqs[0], freqs[-1]),
+        interpolation="nearest",
+    )
+    bottom.set_xlabel("time (s)", fontsize=8.5)
+    bottom.set_ylabel("frequency (Hz)", fontsize=8.5)
+    bottom.tick_params(labelsize=7.5)
+    bar = fig.colorbar(image, ax=bottom, pad=0.02)
+    bar.set_label("dB", fontsize=8)
+    bar.ax.tick_params(labelsize=7)
     return fig

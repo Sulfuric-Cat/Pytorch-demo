@@ -23,6 +23,7 @@ __all__ = [
     "module_tree_mermaid",
     "packed_sequence",
     "scatter_with_fits",
+    "state_trajectory",
     "token_matrix",
 ]
 
@@ -342,13 +343,18 @@ def scatter_with_fits(
 
 
 def packed_sequence(
-    padded: torch.Tensor, lengths: Sequence[int], batch_sizes: Sequence[int]
+    padded: torch.Tensor,
+    lengths: Sequence[int],
+    batch_sizes: Sequence[int],
+    sorted_indices: Sequence[int] | None = None,
 ) -> Figure:
     """A padded batch (rows are sequences, columns time steps) next to its packed form.
 
     Real elements are colored by time step and numbered in the order
     `PackedSequence.data` stores them; padding cells are left gray. The bars
     underneath are `batch_sizes`: how many sequences are still alive at each step.
+    `sorted_indices` is the packed row order (longest sequence first); within a
+    time step the data follows that order, not the order of the rows drawn here.
     """
     from matplotlib.patches import Rectangle
 
@@ -357,8 +363,10 @@ def packed_sequence(
     top, bottom = fig.subplots(2, 1, height_ratios=[max(n, 2), 1.6], sharex=True)
     order = 0
     index = {}
+    if sorted_indices is None:
+        sorted_indices = sorted(range(n), key=lambda r: -lengths[r])
     for t in range(steps):
-        for row in range(n):
+        for row in sorted_indices:
             if lengths[row] > t:
                 index[(row, t)] = order
                 order += 1
@@ -425,4 +433,42 @@ def image_panels(
             hi = lo + 1.0
         ax.imshow(d, cmap=cmap, vmin=lo, vmax=hi, interpolation="nearest")
         ax.set_title(name, fontsize=8)
+    return fig
+
+
+def state_trajectory(signal: torch.Tensor, states: Mapping[str, torch.Tensor]) -> Figure:
+    """An input signal over time with one heatmap (unit x time) per recorded state below it.
+
+    All panels share the time axis, so a bump in the input can be followed down
+    into the units that react to it. The color scale is symmetric around zero.
+    """
+    names = list(states)
+    units = max(int(states[n].shape[0]) for n in names)
+    fig = new_figure(7.0, 1.3 + len(names) * min(2.6, 0.5 + 0.17 * units))
+    axes = fig.subplots(
+        1 + len(names), 1, sharex=True, height_ratios=[1.0] + [2.2] * len(names), squeeze=False
+    )
+    steps = signal.numel()
+    top = axes[0, 0]
+    top.plot(range(steps), to_numpy(signal), color=PALETTE[0], linewidth=1.6)
+    top.set_ylabel("input", fontsize=8)
+    top.spines[["top", "right"]].set_visible(False)
+    top.tick_params(labelsize=7)
+    top.grid(alpha=0.25)
+    for ax, name in zip(axes[1:, 0], names, strict=True):
+        d = to_numpy(states[name].detach().cpu().to(torch.float64))
+        bound = max(float(abs(d).max()), 1e-12)
+        image = ax.imshow(
+            d,
+            cmap="RdBu_r",
+            vmin=-bound,
+            vmax=bound,
+            aspect="auto",
+            interpolation="nearest",
+            extent=(-0.5, steps - 0.5, d.shape[0] - 0.5, -0.5),
+        )
+        ax.set_ylabel(f"{name}\n(unit)", fontsize=8)
+        ax.tick_params(labelsize=7)
+        fig.colorbar(image, ax=ax, shrink=0.85, pad=0.01)
+    axes[-1, 0].set_xlabel("time step", fontsize=8)
     return fig

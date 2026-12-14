@@ -251,7 +251,7 @@ def activation_gallery(
     threshold: float = 1.0,
     approximate: str = "none",
     prelu_init: float = 0.25,
-    x_range: float = 4.0,
+    x_range: float = 7.0,
     points: int = 201,
 ) -> dict[str, Any]:
     """Each element-wise activation on a grid, with the derivative autograd computes.
@@ -407,9 +407,7 @@ def softmax_family(temperature: float = 1.0, seed: int = 0) -> dict[str, Any]:
             "Softmax2d: sums over channels are 1": bool(
                 torch.allclose(per_pixel.sum(dim=0), torch.ones(2, 2))
             ),
-            "Softmax2d == Softmax(dim=-3)": bool(
-                torch.equal(per_pixel, nn.Softmax(dim=-3)(image))
-            ),
+            "Softmax2d == Softmax(dim=-3)": bool(torch.equal(per_pixel, nn.Softmax(dim=-3)(image))),
             # hard=True returns an exact one-hot vector but passes the soft
             # sample's gradient (the straight-through trick).
             "hard sample is one-hot": bool(sample_hard.sum() == 1 and sample_hard.max() == 1),
@@ -431,9 +429,7 @@ def adaptive_log_softmax(
     """
     torch.manual_seed(seed)
     cutoffs = [classes // 10, classes // 2]
-    layer = nn.AdaptiveLogSoftmaxWithLoss(
-        features, classes, cutoffs=cutoffs, div_value=div_value
-    )
+    layer = nn.AdaptiveLogSoftmaxWithLoss(features, classes, cutoffs=cutoffs, div_value=div_value)
     x = torch.randn(6, features)
     target = torch.tensor([0, 1, cutoffs[0] - 1, cutoffs[0], cutoffs[1], classes - 1])
     # The module is a layer and a loss in one: it returns the log-probability
@@ -487,12 +483,15 @@ def norm_axes(batch: int = 4, channels: int = 6, groups: int = 2, seed: int = 0)
         x.requires_grad_()
         y = layer(x)
         (grad,) = torch.autograd.grad(y[sample, channel, 0], x)
-        maps[name] = (grad.abs().sum(dim=2) > 1e-9).float()
+        used = grad.abs() > 1e-9
+        maps[name] = used.any(dim=2).float()
         y = y.detach()
         rows.append(
             {
                 "layer": name,
-                "entries pooled with one output": int(maps[name].sum()) * length,
+                # LocalResponseNorm is the odd one: it looks at neighbouring
+                # channels at the same position only, not along the length.
+                "input entries one output depends on": int(used.sum()),
                 # After normalization the pooled group has mean 0 and std 1;
                 # which reduction shows that depends on the layer.
                 "mean per channel (over batch, length)": float(y.mean(dim=(0, 2)).abs().max()),
@@ -505,7 +504,7 @@ def norm_axes(batch: int = 4, channels: int = 6, groups: int = 2, seed: int = 0)
     return {"maps": maps, "rows": rows, "probe": (sample, channel)}
 
 
-@demo("BatchNorm: train versus eval and the running statistics")
+@demo("BatchNorm: train versus eval and the running statistics", fast={"batches": 10})
 def batchnorm_train_eval(
     momentum: float = 0.1, batches: int = 40, batch_size: int = 32, seed: int = 0
 ) -> dict[str, Any]:
@@ -521,13 +520,10 @@ def batchnorm_train_eval(
     probe = 3.0 + 2.0 * torch.randn(256, 1, generator=g)
 
     def eval_std() -> float:
-        # How well normalized is fresh data when the layer is in eval mode?
-        was_training = bn.training
-        bn.eval()
+        # What eval mode computes, written out: (x - running_mean) / sqrt(running_var + eps),
+        # then the affine weight and bias (1 and 0 here). No batch statistics are involved.
         with torch.no_grad():
-            std = float(bn(probe).std())
-        bn.train(was_training)
-        return std
+            return float(((probe - bn.running_mean) / (bn.running_var + bn.eps).sqrt()).std())
 
     means, variances, eval_stds = [float(bn.running_mean)], [float(bn.running_var)], [eval_std()]
     for _ in range(batches):
@@ -539,7 +535,13 @@ def batchnorm_train_eval(
         variances.append(float(bn.running_var))
         eval_stds.append(eval_std())
 
+    with torch.no_grad():
+        by_layer = float(bn.eval()(probe).std())
     facts: dict[str, Any] = {
+        "eval() output matches the formula (x - mean) / sqrt(var + eps)": abs(
+            by_layer - eval_stds[-1]
+        )
+        < 1e-5,
         # running = (1 - momentum) * running + momentum * batch statistic.
         # Note the direction: this is the opposite of an optimizer's momentum.
         "running_mean (true mean is 3)": means[-1],
@@ -568,7 +570,8 @@ def batchnorm_train_eval(
     facts["momentum=None after batch means 1, 2, 6"] = float(cumulative.running_mean)
     # Without running statistics the layer always uses the batch, even in eval.
     stateless = nn.BatchNorm1d(1, track_running_stats=False).eval()
-    facts["track_running_stats=False: eval output mean"] = float(stateless(probe).mean().abs())
+    with torch.no_grad():
+        facts["track_running_stats=False: eval output mean"] = float(stateless(probe).mean().abs())
     facts["track_running_stats=False: buffers"] = len(list(stateless.buffers()))
     return {
         "running_mean": means,
@@ -591,10 +594,12 @@ def norm_family(seed: int = 0) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
 
     def add(layer: nn.Module, x: torch.Tensor, functional: Any, name: str, note: str = "") -> None:
+        # Read the class name first: a lazy layer changes its class on the first call.
+        label = type(layer).__name__
         y = layer(x)
         rows.append(
             {
-                "layer": type(layer).__name__,
+                "layer": label,
                 "input": tuple(x.shape),
                 "parameters": sum(p.numel() for p in layer.parameters()),
                 "buffers": [n for n, _ in layer.named_buffers()],
@@ -623,9 +628,11 @@ def norm_family(seed: int = 0) -> list[dict[str, Any]]:
     add(nn.InstanceNorm1d(6), x1, inst, "F.instance_norm", no_affine)
     add(nn.InstanceNorm2d(6), x2, inst, "F.instance_norm", no_affine)
     add(nn.InstanceNorm3d(6), x3, inst, "F.instance_norm", no_affine)
-    add(nn.LazyInstanceNorm1d(), x1, inst, "F.instance_norm", lazy_note)
-    add(nn.LazyInstanceNorm2d(), x2, inst, "F.instance_norm", lazy_note)
-    add(nn.LazyInstanceNorm3d(), x3, inst, "F.instance_norm", lazy_note)
+    # A trap: the lazy classes do not share InstanceNorm's defaults.
+    lazy_inst = "lazy; defaults to affine=True, track_running_stats=True (unlike InstanceNorm)"
+    add(nn.LazyInstanceNorm1d(), x1, inst, "F.instance_norm", lazy_inst)
+    add(nn.LazyInstanceNorm2d(), x2, inst, "F.instance_norm", lazy_inst)
+    add(nn.LazyInstanceNorm3d(), x3, inst, "F.instance_norm", lazy_inst)
 
     add(nn.GroupNorm(3, 6), x2, lambda x: F.group_norm(x, 3), "F.group_norm", "3 groups of 2")
     add(
@@ -744,9 +751,7 @@ def dropout_masks(p: float = 0.5, seed: int = 0) -> dict[str, Any]:
         "F.dropout1d": tuple(F.dropout1d(channels, p, training=True).shape),
         "F.dropout2d": tuple(F.dropout2d(images, p, training=True).shape),
         "F.dropout3d": tuple(F.dropout3d(volumes, p, training=True).shape),
-        "F.feature_alpha_dropout": tuple(
-            F.feature_alpha_dropout(channels, p, training=True).shape
-        ),
+        "F.feature_alpha_dropout": tuple(F.feature_alpha_dropout(channels, p, training=True).shape),
     }
     return {"masks": masks, "facts": facts, "functional forms keep the shape": functional}
 
@@ -814,7 +819,9 @@ def low_precision_matmul(seed: int = 0) -> dict[str, Any]:
         try:
             return fn()
         except (RuntimeError, NotImplementedError, ValueError) as err:
-            out[label] = f"not available here: {str(err).splitlines()[0][:150]}"
+            # The first sentence of the library's message names the missing backend.
+            reason = str(err).splitlines()[0].split(". ")[0][:160]
+            out[label] = f"not available here: {reason}"
             return None
 
     # --- grouped_mm: 12 tokens routed to 3 experts (3, 4 and 5 tokens each) ---
@@ -824,7 +831,9 @@ def low_precision_matmul(seed: int = 0) -> dict[str, Any]:
     offs = torch.tensor([3, 7, 12], dtype=torch.int32)
     grouped = attempt("grouped_mm", lambda: F.grouped_mm(tokens, experts, offs=offs))
     if grouped is not None:
-        by_loop = torch.cat([tokens[:3] @ experts[0], tokens[3:7] @ experts[1], tokens[7:] @ experts[2]])
+        by_loop = torch.cat(
+            [tokens[:3] @ experts[0], tokens[3:7] @ experts[1], tokens[7:] @ experts[2]]
+        )
         out["grouped_mm"] = f"ran on {tokens.device.type}, output {tuple(grouped.shape)}"
         out["grouped_mm == per-expert loop"] = bool(torch.allclose(grouped, by_loop, atol=1e-5))
     batched = attempt(
@@ -835,13 +844,18 @@ def low_precision_matmul(seed: int = 0) -> dict[str, Any]:
         out["grouped_mm with 3-D operands"] = f"output {tuple(batched.shape)} (same as bmm)"
 
     # --- scaled_mm: quantize to float8 with one scale per tensor, then multiply ---
-    a, b = torch.randn(8, 16, generator=g), torch.randn(16, 8, generator=g)
+    # 16x16 on purpose: the grouped and block-wise kernels want sizes divisible by 16.
+    a, b = torch.randn(16, 16, generator=g), torch.randn(16, 16, generator=g)
     f8 = torch.float8_e4m3fn
     top = torch.finfo(f8).max
     # Scale so that the largest entry lands on the largest representable value.
     scale_a, scale_b = a.abs().max() / top, b.abs().max() / top
     a8, b8 = (a / scale_a).to(f8), (b / scale_b).to(f8)
-    out["float8_e4m3fn: bytes per element, max, eps"] = (a8.element_size(), top, torch.finfo(f8).eps)
+    out["float8_e4m3fn: bytes per element, max, eps"] = (
+        a8.element_size(),
+        top,
+        torch.finfo(f8).eps,
+    )
     exact = a @ b
     tensor_wise = attempt(
         "scaled_mm (TensorWise)",
@@ -881,17 +895,17 @@ def low_precision_matmul(seed: int = 0) -> dict[str, Any]:
         out["scaled_mm (RowWise)"] = f"ran, max error {float((row_wise - exact).abs().max()):.3f}"
 
     args = (a8, b8, scale_a, F.ScalingType.TensorWise, scale_b, F.ScalingType.TensorWise)
-    added = attempt("scaled_addmm", lambda: F.scaled_addmm(torch.zeros(8, 8), *args))
+    added = attempt("scaled_addmm", lambda: F.scaled_addmm(torch.zeros(16, 16), *args))
     if added is not None:
         out["scaled_addmm"] = f"ran, output {tuple(added.shape)}"
-    accumulator = torch.zeros(8, 8)
+    accumulator = torch.zeros(16, 16)
     in_place = attempt("scaled_addmm_", lambda: F.scaled_addmm_(accumulator, *args))
     if in_place is not None:
         out["scaled_addmm_"] = f"ran in place: {in_place is accumulator}"
-    half = torch.tensor([4, 8], dtype=torch.int32)
+    half = torch.tensor([8, 16], dtype=torch.int32)
     scaled_grouped = attempt(
         "scaled_grouped_mm",
-        lambda: F.scaled_grouped_mm(*args, offs=half, output_dtype=torch.float32),
+        lambda: F.scaled_grouped_mm(*args, offs=half, output_dtype=torch.bfloat16),
     )
     if scaled_grouped is not None:
         out["scaled_grouped_mm"] = f"ran, output {tuple(scaled_grouped.shape)}"

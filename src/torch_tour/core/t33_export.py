@@ -17,6 +17,7 @@ import io
 import os
 import tempfile
 import time
+import warnings
 import zipfile
 import zlib
 from collections import Counter
@@ -26,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import torch
+import torch.utils._pytree as pytree
 from torch import nn
 from torch.export import CustomDecompTable, Dim
 from torch.export.exported_program import ModuleCallEntry
@@ -175,6 +177,8 @@ def _quiet() -> contextlib.ExitStack:
     sink = io.StringIO()
     stack.enter_context(contextlib.redirect_stdout(sink))
     stack.enter_context(contextlib.redirect_stderr(sink))
+    stack.enter_context(warnings.catch_warnings())
+    warnings.simplefilter("ignore")
     return stack
 
 
@@ -212,9 +216,7 @@ def _rows(ep: torch.export.ExportedProgram) -> list[dict[str, Any]]:
 
 
 def _op_counts(ep: torch.export.ExportedProgram) -> dict[str, int]:
-    counts = Counter(
-        _target(node.target) for node in ep.graph.nodes if node.op == "call_function"
-    )
+    counts = Counter(_target(node.target) for node in ep.graph.nodes if node.op == "call_function")
     return dict(counts.most_common())
 
 
@@ -436,7 +438,9 @@ def dim_hints() -> dict[str, Any]:
     four = (torch.randn(4, 3),)
     wrong = {
         # AUTO means "dynamic if possible": a specialized dimension is accepted.
-        "code specializes, Dim.AUTO": try_export(Specializes(), four, {"x": (Dim.AUTO, Dim.STATIC)}),
+        "code specializes, Dim.AUTO": try_export(
+            Specializes(), four, {"x": (Dim.AUTO, Dim.STATIC)}
+        ),
         # DYNAMIC and a named Dim are promises; breaking one is an error.
         "code specializes, Dim.DYNAMIC": try_export(
             Specializes(), four, {"x": (Dim.DYNAMIC, Dim.STATIC)}
@@ -657,9 +661,11 @@ def pytree_inputs() -> dict[str, Any]:
 
     # Dicts, lists and tuples are understood out of the box; a dataclass must be
     # registered so export knows how to flatten it into tensors and back.
-    # Registering the same class again is harmless.
-    torch.export.register_dataclass(Batch, serialized_type_name="torch_tour.Batch")
-    torch.export.register_dataclass(Stats, serialized_type_name="torch_tour.Stats")
+    for cls in (Batch, Stats):
+        # The registry is process-wide and warns when a class is registered a
+        # second time, which happens whenever this demo is run again.
+        if cls not in pytree.SUPPORTED_NODES:
+            torch.export.register_dataclass(cls, serialized_type_name=f"torch_tour.{cls.__name__}")
 
     @dataclass
     class Unregistered:
@@ -758,7 +764,7 @@ def refused_and_fixed() -> dict[str, Any]:
     }
 
 
-@demo("Training an exported program")
+@demo("Training an exported program", slow=True, fast={"steps": 10})
 def train_exported(
     steps: int = 60, lr: float = 0.02, writer: SummaryWriter | None = None
 ) -> Iterator[Step]:

@@ -80,9 +80,7 @@ def _(gui, high, low, mo, topic):
         mo.vstack(
             [
                 gui.facts(
-                    {
-                        "static: " + k: v for k, v in _r["static input shapes"].items()
-                    }
+                    {"static: " + k: v for k, v in _r["static input shapes"].items()}
                     | {"dynamic: " + k: v for k, v in _r["dynamic input shapes"].items()}
                     | {"range of " + k: v for k, v in _r["range_constraints"].items()}
                 ),
@@ -203,9 +201,7 @@ def _(gui, history, lr, mo, steps, topic, train_button, viz):
                 )
             )
 
-        records = gui.live(
-            topic.train_exported(steps=steps.value, lr=lr.value), render, every=20
-        )
+        records = gui.live(topic.train_exported(steps=steps.value, lr=lr.value), render, every=20)
         return mo.vstack(
             [
                 render(records),

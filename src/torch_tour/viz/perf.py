@@ -15,6 +15,7 @@ from matplotlib.figure import Figure
 from torch_tour.viz.common import PALETTE, new_figure
 
 __all__ = [
+    "capability_grid",
     "dot_to_mermaid",
     "grouped_bars",
     "interval_chart",
@@ -37,6 +38,16 @@ def _quiet(ax, grid: str = "x") -> None:
     if grid:
         ax.grid(axis=grid, color=_GRID, linewidth=0.6)
         ax.set_axisbelow(True)
+
+
+def _plain_log_ticks(axis) -> None:
+    """Write log-axis ticks as 2, 5, 10, 200 instead of 2 x 10^0: easier to read
+    when the range spans only a decade or two."""
+    from matplotlib.ticker import FuncFormatter, LogLocator
+
+    axis.set_major_locator(LogLocator(base=10, subs=(1.0, 2.0, 5.0)))
+    axis.set_major_formatter(FuncFormatter(lambda value, _pos: f"{value:g}"))
+    axis.set_minor_formatter(FuncFormatter(lambda value, _pos: ""))
 
 
 def profiler_timeline(
@@ -283,8 +294,10 @@ def scatter_chart(
         )
     if logx:
         ax.set_xscale("log")
+        _plain_log_ticks(ax.xaxis)
     if logy:
         ax.set_yscale("log")
+        _plain_log_ticks(ax.yaxis)
     ax.set_xlabel(xlabel, fontsize=9, color=_INK)
     ax.set_ylabel(ylabel, fontsize=9, color=_INK)
     _quiet(ax, grid="both")
@@ -367,3 +380,46 @@ def dot_to_mermaid(dot: str, highlight: Mapping[str, str] | None = None, limit: 
         "    classDef mock fill:#fbe3cf,stroke:#D55E00,color:#111",
     ]
     return "\n".join(lines)
+
+
+def capability_grid(families: Mapping[str, Mapping[str, bool]], title: str = "") -> Figure:
+    """Named yes/no features in rows by family: filled and ticked when supported,
+    outlined and crossed when not, so the state never depends on color alone."""
+    from matplotlib.patches import FancyBboxPatch
+
+    rows = list(families.items())
+    columns = max((len(items) for _, items in rows), default=1)
+    fig = new_figure(1.6 + 1.05 * columns, 0.5 + 0.5 * len(rows))
+    ax = fig.subplots()
+    for r, (_family, items) in enumerate(rows):
+        for c, (name, supported) in enumerate(items.items()):
+            box = FancyBboxPatch(
+                (c + 0.05, r + 0.14),
+                0.9,
+                0.72,
+                boxstyle="round,pad=0,rounding_size=0.08",
+                facecolor=PALETTE[0] if supported else "white",
+                edgecolor=PALETTE[0] if supported else "#999999",
+                alpha=0.85 if supported else 1.0,
+                linewidth=1.0,
+            )
+            ax.add_patch(box)
+            ax.text(
+                c + 0.5,
+                r + 0.5,
+                ("✓ " if supported else "✗ ") + name,
+                ha="center",
+                va="center",
+                fontsize=7.5,
+                color="white" if supported else "#555555",
+            )
+    ax.set_xlim(0, columns)
+    ax.set_ylim(len(rows), 0)
+    ax.set_yticks([r + 0.5 for r in range(len(rows))], [family for family, _ in rows], fontsize=9)
+    ax.set_xticks([])
+    ax.tick_params(length=0, colors=_INK)
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    if title:
+        ax.set_title(title, fontsize=10, color=_INK)
+    return fig

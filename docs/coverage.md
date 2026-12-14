@@ -64,11 +64,11 @@ IDs are stable. A topic's module is `src/torch_tour/<group>/tNN_<name>.py` and i
 | core/11 | Masked and nested tensors | `t11_masked_nested` | | planned |
 | core/12 | Foreach operations | `t12_foreach` | | planned |
 | core/13 | Serialization and interop | `t13_serialization` | | planned |
-| core/14 | Autograd mechanics and the graph | `t14_autograd` | | planned |
-| core/15 | Custom Function and gradient checking | `t15_custom_function` | | planned |
-| core/16 | Forward-mode AD and the functional API | `t16_forward_ad` | | planned |
-| core/17 | torch.func transforms | `t17_func` | | planned |
-| core/18 | Gradient checkpointing | `t18_checkpoint` | | planned |
+| core/14 | Autograd mechanics and the graph | `t14_autograd` | | done |
+| core/15 | Custom Function and gradient checking | `t15_custom_function` | | done |
+| core/16 | Forward-mode AD and the functional API | `t16_forward_ad` | | done |
+| core/17 | torch.func transforms | `t17_func` | | done |
+| core/18 | Gradient checkpointing | `t18_checkpoint` | | done |
 | core/19 | Module anatomy, containers and hooks | `t19_module` | | planned |
 | core/20 | Convolution, pooling and vision layers | `t20_conv_layers` | | planned |
 | core/21 | Activations, normalization, dropout and linear layers | `t21_activations_norms` | | planned |

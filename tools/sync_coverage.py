@@ -43,7 +43,9 @@ def main() -> int:
     lines = path.read_text("utf-8").splitlines()
     for i, line in enumerate(lines):
         match = re.match(
-            r"^\| ((?:[a-z]+)/\d\d) \| (.*?) \| `(.*?)` \| (.*?) \| (planned|done) \|$", line
+            # Cells may be empty ("| |"), so the spaces around each value are optional.
+            r"^\|\s*([a-z]+/\d\d)\s*\|\s*(.*?)\s*\|\s*`(.*?)`\s*\|\s*(.*?)\s*\|\s*(planned|done)\s*\|$",
+            line,
         )
         if not match:
             continue
@@ -63,7 +65,9 @@ def main() -> int:
                     f"{topic_id}: module is {entry.module_name}, coverage.md says {module}"
                 )
         if wanted != status:
-            lines[i] = f"| {topic_id} | {title} | `{module}` | {needs} | {wanted} |"
+            lines[i] = f"| {topic_id} | {title} | `{module}` | {needs} | {wanted} |".replace(
+                "|  |", "| |"
+            )
             changed += 1
     path.write_text("\n".join(lines) + "\n", "utf-8")
     print(f"{len(built)} topics built, {changed} status cells updated")

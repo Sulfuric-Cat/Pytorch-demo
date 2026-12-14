@@ -6,7 +6,371 @@ Same rules as `viz.common`: take plain data, return a matplotlib `Figure` (from
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+import numpy as np
+import torch
+from matplotlib.figure import Figure
+
 from torch_tour.viz.common import PALETTE, new_figure, to_numpy
 
-__all__: list[str] = []
-_ = (PALETTE, new_figure, to_numpy)  # shared building blocks for the functions added below
+__all__ = [
+    "annotated_matrix",
+    "curve_panels",
+    "distribution_grid",
+    "histogram_grid",
+    "loglog_chart",
+    "overlaid_histograms",
+    "point_clouds",
+]
+
+
+def _is_discrete(values: np.ndarray) -> bool:
+    """Integer-valued data with few distinct values reads better as bars than as bins."""
+    return bool(np.all(values == np.round(values))) and np.unique(values).size <= 40
+
+
+def histogram_grid(samples: Mapping[str, torch.Tensor], columns: int = 4, bins: int = 40) -> Figure:
+    """One small histogram per named sample.
+
+    Discrete samples get one bar per value. Continuous samples with extreme
+    outliers (Cauchy) are cut at the 1st and 99th percentile, and the panel says
+    so: a linear axis that included them would squeeze everything into one bin.
+    """
+    names = list(samples)
+    rows = -(-len(names) // columns)
+    fig = new_figure(2.7 * columns, 1.9 * rows)
+    axes = fig.subplots(rows, columns, squeeze=False)
+    for ax in axes.flat:
+        ax.axis("off")
+    for i, (ax, name) in enumerate(zip(axes.flat, names, strict=False)):
+        ax.axis("on")
+        values = to_numpy(samples[name]).ravel()
+        color = PALETTE[i % len(PALETTE)]
+        if _is_discrete(values):
+            levels, counts = np.unique(values, return_counts=True)
+            ax.bar(levels, counts / values.size, width=0.8, color=color)
+            if levels.size <= 12:
+                ax.set_xticks(levels)
+        else:
+            low, high = np.percentile(values, [1, 99])
+            core_low, core_high = np.percentile(values, [25, 75])
+            clipped = (values.max() - values.min()) > 20 * max(core_high - core_low, 1e-12)
+            span = (low, high) if clipped else (values.min(), values.max())
+            ax.hist(values, bins=bins, range=span, density=True, color=color)
+            if clipped:
+                ax.text(
+                    0.97,
+                    0.93,
+                    "tails cut at 1% / 99%",
+                    transform=ax.transAxes,
+                    ha="right",
+                    va="top",
+                    fontsize=6.5,
+                )
+        ax.set_title(name, fontsize=8)
+        ax.tick_params(labelsize=7)
+        ax.set_yticks([])
+        ax.spines[["top", "right", "left"]].set_visible(False)
+    return fig
+
+
+def point_clouds(
+    clouds: Mapping[str, torch.Tensor], grid: int = 8, subtitles: Mapping[str, str] | None = None
+) -> Figure:
+    """Point sets in the unit square side by side, over a `grid` x `grid` lattice.
+
+    Cells that contain no point are shaded, which makes the holes of a random
+    sample visible at a glance.
+    """
+    subtitles = subtitles or {}
+    fig = new_figure(3.3 * len(clouds), 3.6)
+    axes = fig.subplots(1, len(clouds), squeeze=False)[0]
+    for ax, (name, points) in zip(axes, clouds.items(), strict=True):
+        p = to_numpy(points)
+        counts, _, _ = np.histogram2d(p[:, 0], p[:, 1], bins=grid, range=[[0, 1], [0, 1]])
+        for ix, iy in zip(*np.nonzero(counts == 0), strict=True):
+            ax.fill_between(
+                [ix / grid, (ix + 1) / grid],
+                iy / grid,
+                (iy + 1) / grid,
+                color=PALETTE[3],
+                alpha=0.25,
+                linewidth=0,
+            )
+        ax.scatter(p[:, 0], p[:, 1], s=7, color=PALETTE[0], linewidths=0)
+        ticks = [i / grid for i in range(grid + 1)]
+        ax.set_xticks(ticks, labels=[])
+        ax.set_yticks(ticks, labels=[])
+        ax.grid(alpha=0.3, linewidth=0.5)
+        ax.tick_params(length=0)
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1)
+        ax.set_aspect("equal")
+        title = name + (f"\n{subtitles[name]}" if name in subtitles else "")
+        ax.set_title(title, fontsize=9)
+    return fig
+
+
+def loglog_chart(
+    series: Mapping[str, Sequence[float]],
+    x: Sequence[float],
+    xlabel: str = "",
+    ylabel: str = "",
+    title: str = "",
+    reference_slopes: Mapping[str, float] | None = None,
+    logx: bool = True,
+) -> Figure:
+    """Curves on logarithmic axes, with optional dashed guide lines of a given slope.
+
+    On log-log axes a power law n**-k is a straight line of slope -k, so guides
+    for n**-0.5 and n**-1 let the eye read off a convergence rate.
+    """
+    fig = new_figure()
+    ax = fig.subplots()
+    xs = np.asarray(list(x), dtype=float)
+    for i, (name, values) in enumerate(series.items()):
+        ax.plot(
+            xs[: len(values)],
+            list(values),
+            marker="o",
+            markersize=3,
+            label=name,
+            color=PALETTE[i % len(PALETTE)],
+            linewidth=1.8,
+        )
+    first = next(iter(series.values()))
+    for style, (label, slope) in zip(
+        ("--", ":", "-."), (reference_slopes or {}).items(), strict=False
+    ):
+        ax.plot(
+            xs,
+            float(first[0]) * (xs / xs[0]) ** slope,
+            linestyle=style,
+            color="#999999",
+            linewidth=1,
+            label=label,
+        )
+    if logx:
+        ax.set_xscale("log", base=2)
+    ax.set_yscale("log")
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
+    ax.grid(alpha=0.25, which="both")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, fontsize=8)
+    if title:
+        ax.set_title(title, fontsize=10)
+    return fig
+
+
+def _hist_as_density(ax, values: np.ndarray, low: float, high: float, bins: int = 40, **style):
+    """Histogram of `values` inside [low, high], scaled by the full sample size.
+
+    Normalizing by the samples inside the window instead would inflate the bars
+    of a heavy-tailed sample and make them disagree with the true density.
+    """
+    inside = values[(values >= low) & (values <= high)]
+    width = (high - low) / bins
+    weights = np.full(inside.shape, 1.0 / (values.size * width))
+    ax.hist(inside, bins=bins, range=(low, high), weights=weights, **style)
+
+
+def distribution_grid(gallery: Mapping[str, Mapping[str, Any]], columns: int = 4) -> Figure:
+    """One panel per distribution record, drawn according to its `kind`.
+
+    density: curve of exp(log_prob) over a histogram of samples.
+    mass:    bars of exp(log_prob) with sample frequencies as dots.
+    scatter: two coordinates of multivariate samples.
+    bars:    expected value per coordinate (bars) and sample mean (dots).
+    """
+    names = list(gallery)
+    rows = -(-len(names) // columns)
+    fig = new_figure(2.7 * columns, 2.0 * rows)
+    axes = fig.subplots(rows, columns, squeeze=False)
+    for ax in axes.flat:
+        ax.axis("off")
+    for ax, name in zip(axes.flat, names, strict=False):
+        ax.axis("on")
+        record = gallery[name]
+        kind = record["kind"]
+        if kind == "density":
+            x, density = to_numpy(record["x"]), to_numpy(record["density"])
+            _hist_as_density(
+                ax, to_numpy(record["samples"]), x[0], x[-1], color=PALETTE[5], alpha=0.6
+            )
+            ax.plot(x, density, color=PALETTE[0], linewidth=1.6)
+            # Densities that diverge at the edge of their support would flatten the rest.
+            ax.set_ylim(0, min(np.nanmax(density), 4 * np.nanpercentile(density, 90)) * 1.1)
+            ax.set_yticks([])
+        elif kind == "mass":
+            k = to_numpy(record["x"])
+            ax.bar(k, to_numpy(record["mass"]), width=0.8, color=PALETTE[5], alpha=0.8)
+            ax.plot(k, to_numpy(record["frequency"]), "o", color=PALETTE[3], markersize=3)
+            if k.size <= 12:
+                ax.set_xticks(k)
+            ax.set_yticks([])
+        elif kind == "scatter":
+            points = to_numpy(record["points"])
+            ax.scatter(points[:, 0], points[:, 1], s=3, color=PALETTE[0], alpha=0.5, linewidths=0)
+            ax.set_xlabel(record["labels"][0], fontsize=7, labelpad=1)
+            ax.set_ylabel(record["labels"][1], fontsize=7, labelpad=1)
+        elif kind == "bars":
+            expected = to_numpy(record["expected"]).ravel()
+            index = np.arange(expected.size)
+            ax.bar(index, expected, width=0.8, color=PALETTE[5], alpha=0.8)
+            ax.plot(index, to_numpy(record["observed"]).ravel(), "o", color=PALETTE[3], ms=4)
+            ax.set_xticks(index)
+        ax.set_title(name, fontsize=8)
+        ax.tick_params(labelsize=7)
+        ax.spines[["top", "right"]].set_visible(False)
+    return fig
+
+
+def curve_panels(
+    panels: Mapping[str, Mapping[str, tuple[Any, Any]]],
+    columns: int = 3,
+    histograms: Mapping[str, torch.Tensor] | None = None,
+    hlines: Mapping[str, Mapping[str, float]] | None = None,
+    xlabels: Mapping[str, str] | None = None,
+    ylims: Mapping[str, tuple[float, float]] | None = None,
+    panel_width: float = 3.4,
+    panel_height: float = 2.6,
+    legend: str = "all",
+) -> Figure:
+    """Several small line charts: `panels[title][label] = (x, y)`.
+
+    `histograms[title]` draws samples behind the curves on the density scale,
+    `hlines[title][label]` adds dashed horizontal reference values. With
+    `legend="first"` only the first panel carries a legend, for grids in which
+    every panel uses the same labels.
+    """
+    histograms, hlines, xlabels, ylims = histograms or {}, hlines or {}, xlabels or {}, ylims or {}
+    titles = list(panels)
+    columns = min(columns, len(titles))
+    rows = -(-len(titles) // columns)
+    fig = new_figure(panel_width * columns, panel_height * rows)
+    axes = fig.subplots(rows, columns, squeeze=False)
+    for ax in axes.flat:
+        ax.axis("off")
+    styles = ["-", "--", ":", "-."]
+    for number, (ax, title) in enumerate(zip(axes.flat, titles, strict=False)):
+        ax.axis("on")
+        curves = panels[title]
+        if title in histograms:
+            first_x = np.asarray(_plain_array(next(iter(curves.values()))[0]))
+            _hist_as_density(
+                ax,
+                to_numpy(histograms[title]).ravel(),
+                float(first_x.min()),
+                float(first_x.max()),
+                bins=50,
+                color="#bbbbbb",
+                alpha=0.6,
+                label="samples",
+            )
+        for i, (label, (x, y)) in enumerate(curves.items()):
+            ax.plot(
+                _plain_array(x),
+                _plain_array(y),
+                label=label,
+                color=PALETTE[i % len(PALETTE)],
+                linestyle=styles[i % len(styles)],
+                linewidth=1.7,
+            )
+        for j, (label, value) in enumerate(hlines.get(title, {}).items()):
+            ax.axhline(value, color=PALETTE[(j + 3) % len(PALETTE)], linestyle=":", label=label)
+        if title in ylims:
+            ax.set_ylim(*ylims[title])
+        if title in xlabels:
+            ax.set_xlabel(xlabels[title], fontsize=8)
+        ax.set_title(title, fontsize=9)
+        ax.tick_params(labelsize=7)
+        ax.grid(alpha=0.25)
+        ax.spines[["top", "right"]].set_visible(False)
+        labeled = len(curves) + len(hlines.get(title, {})) + (title in histograms) > 1
+        if labeled and (legend == "all" or number == 0):
+            ax.legend(frameon=False, fontsize=7)
+    return fig
+
+
+def _plain_array(values: Any) -> np.ndarray:
+    return to_numpy(values) if isinstance(values, torch.Tensor) else np.asarray(values, dtype=float)
+
+
+def overlaid_histograms(
+    samples: Mapping[str, torch.Tensor],
+    vline: float | None = None,
+    vline_label: str = "",
+    xlabel: str = "",
+    bins: int = 40,
+) -> Figure:
+    """Histograms of a few samples on one shared axis, to compare their spread."""
+    fig = new_figure(6.0, 3.2)
+    ax = fig.subplots()
+    arrays = {name: to_numpy(values).ravel() for name, values in samples.items()}
+    low = min(a.min() for a in arrays.values())
+    high = max(a.max() for a in arrays.values())
+    for i, (name, values) in enumerate(arrays.items()):
+        ax.hist(values, bins=bins, range=(low, high), alpha=0.6, color=PALETTE[i], label=name)
+    if vline is not None:
+        ax.axvline(vline, color="black", linestyle="--", linewidth=1, label=vline_label)
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel("count")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, fontsize=8)
+    return fig
+
+
+def annotated_matrix(
+    matrix: Sequence[Sequence[float | None]],
+    row_names: Sequence[str],
+    col_names: Sequence[str],
+    title: str = "",
+    missing: str = "n/a",
+    fmt: str = "{:.2f}",
+    cmap: str = "viridis",
+) -> Figure:
+    """A numeric table as a heatmap that also copes with infinite and missing cells.
+
+    Finite values set the color scale; infinite cells are drawn dark with "∞",
+    missing cells (None) are left grey with the `missing` text.
+    """
+    data = np.array(
+        [[np.nan if v is None else float(v) for v in row] for row in matrix], dtype=float
+    )
+    finite = np.where(np.isfinite(data), data, np.nan)
+    n_rows, n_cols = data.shape
+    fig = new_figure(1.8 + 0.78 * n_cols, 1.2 + 0.42 * n_rows)
+    ax = fig.subplots()
+    ax.set_facecolor("#dddddd")
+    image = ax.imshow(finite, cmap=cmap, aspect="auto")
+    top = np.nanmax(finite) if np.isfinite(finite).any() else 1.0
+    bottom = np.nanmin(finite) if np.isfinite(finite).any() else 0.0
+    for r in range(n_rows):
+        for c in range(n_cols):
+            value = data[r, c]
+            if np.isnan(value):
+                text, color = missing, "#555555"
+            elif np.isinf(value):
+                ax.add_patch(_cell(c, r, "#222222"))
+                text, color = "∞", "white"
+            else:
+                dark = (value - bottom) / max(top - bottom, 1e-12) < 0.6
+                text, color = fmt.format(value), "white" if dark else "black"
+            ax.text(c, r, text, ha="center", va="center", fontsize=7, color=color)
+    ax.set_xticks(range(n_cols), col_names, rotation=40, ha="left", fontsize=8)
+    ax.xaxis.tick_top()
+    ax.set_yticks(range(n_rows), row_names, fontsize=8)
+    ax.tick_params(length=0)
+    fig.colorbar(image, ax=ax, shrink=0.8)
+    if title:
+        ax.set_xlabel(title, fontsize=9)
+    return fig
+
+
+def _cell(x: float, y: float, color: str):
+    from matplotlib.patches import Rectangle
+
+    return Rectangle((x - 0.5, y - 0.5), 1, 1, facecolor=color, edgecolor="none")

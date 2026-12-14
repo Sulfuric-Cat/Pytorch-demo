@@ -39,7 +39,8 @@ def test_workers_are_importable_top_level_functions():
         assert getattr(topic, worker.__name__) is worker
     # Every process start in the module goes through the spawn context.
     source = inspect.getsource(topic)
-    assert 'get_context("fork")' not in source and "set_start_method" not in source
+    assert 'get_context("fork")' not in source and "mp.set_start_method(" not in source
+    assert source.count('mp.get_context("spawn")') >= 3
     rows = {row["method"]: row for row in topic.start_methods()}
     assert rows["spawn"]["available here"] is True
     assert rows["spawn"]["context type"] == "SpawnContext"  # the stdlib context class

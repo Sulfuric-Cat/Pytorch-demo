@@ -52,15 +52,15 @@ IDs are stable. A topic's module is `src/torch_tour/<group>/tNN_<name>.py` and i
 | ID | Title | Module | Needs | Status |
 |---|---|---|---|---|
 | core/01 | Tensor creation, dtypes and devices | `t01_tensor_creation` | | done |
-| core/02 | Storage, views, strides and memory layout | `t02_memory_layout` | | planned |
-| core/03 | Indexing, joining and mutating | `t03_indexing` | | planned |
-| core/04 | Elementwise math, broadcasting and reductions | `t04_math_ops` | | planned |
-| core/05 | Linear algebra | `t05_linalg` | | planned |
+| core/02 | Storage, views, strides and memory layout | `t02_memory_layout` | | done |
+| core/03 | Indexing, joining and mutating | `t03_indexing` | | done |
+| core/04 | Elementwise math, broadcasting and reductions | `t04_math_ops` | | done |
+| core/05 | Linear algebra | `t05_linalg` | | done |
 | core/06 | FFT, signal windows and special functions | `t06_spectral_special` | | planned |
-| core/07 | Random numbers and reproducibility | `t07_random` | | planned |
-| core/08 | Probability distributions | `t08_distributions` | | planned |
-| core/09 | Complex numbers | `t09_complex` | | planned |
-| core/10 | Sparse tensors | `t10_sparse` | | planned |
+| core/07 | Random numbers and reproducibility | `t07_random` | | done |
+| core/08 | Probability distributions | `t08_distributions` | | done |
+| core/09 | Complex numbers | `t09_complex` | | done |
+| core/10 | Sparse tensors | `t10_sparse` | | done |
 | core/11 | Masked and nested tensors | `t11_masked_nested` | | planned |
 | core/12 | Foreach operations | `t12_foreach` | | planned |
 | core/13 | Serialization and interop | `t13_serialization` | | planned |
@@ -69,32 +69,32 @@ IDs are stable. A topic's module is `src/torch_tour/<group>/tNN_<name>.py` and i
 | core/16 | Forward-mode AD and the functional API | `t16_forward_ad` | | done |
 | core/17 | torch.func transforms | `t17_func` | | done |
 | core/18 | Gradient checkpointing | `t18_checkpoint` | | done |
-| core/19 | Module anatomy, containers and hooks | `t19_module` | | planned |
-| core/20 | Convolution, pooling and vision layers | `t20_conv_layers` | | planned |
-| core/21 | Activations, normalization, dropout and linear layers | `t21_activations_norms` | | planned |
-| core/22 | Recurrent layers, embeddings and sequences | `t22_recurrent` | | planned |
+| core/19 | Module anatomy, containers and hooks | `t19_module` | | done |
+| core/20 | Convolution, pooling and vision layers | `t20_conv_layers` | | done |
+| core/21 | Activations, normalization, dropout and linear layers | `t21_activations_norms` | | done |
+| core/22 | Recurrent layers, embeddings and sequences | `t22_recurrent` | | done |
 | core/23 | Attention and transformers | `t23_attention` | | planned |
 | core/24 | Loss and distance functions | `t24_losses` | | planned |
 | core/25 | Initialization, parametrization and pruning | `t25_init_parametrize` | | planned |
-| core/26 | Optimizers | `t26_optimizers` | | planned |
-| core/27 | LR schedulers and weight averaging | `t27_schedulers` | | planned |
-| core/28 | Training loop, live curves and TensorBoard | `t28_training_loop` | | planned |
+| core/26 | Optimizers | `t26_optimizers` | | done |
+| core/27 | LR schedulers and weight averaging | `t27_schedulers` | | done |
+| core/28 | Training loop, live curves and TensorBoard | `t28_training_loop` | | done |
 | core/29 | CNN training: filters and feature maps | `t29_cnn` | | planned |
 | core/30 | Automatic mixed precision | `t30_amp` | | planned |
 | core/31 | Datasets and DataLoader | `t31_data` | | planned |
-| core/32 | torch.compile | `t32_compile` | C++ compiler for the inductor part | planned |
-| core/33 | torch.export | `t33_export` | | planned |
-| core/34 | Control flow operators and symbolic numbers | `t34_control_flow` | | planned |
-| core/35 | torch.fx | `t35_fx` | | planned |
+| core/32 | torch.compile | `t32_compile` | C++ compiler for the inductor part | done |
+| core/33 | torch.export | `t33_export` | | done |
+| core/34 | Control flow operators and symbolic numbers | `t34_control_flow` | | done |
+| core/35 | torch.fx | `t35_fx` | | done |
 | core/36 | ONNX export | `t36_onnx` | `onnx` extra | planned |
 | core/37 | AOTInductor | `t37_aotinductor` | C++ compiler | planned |
 | core/38 | Custom operators and `__torch_function__` | `t38_custom_ops` | | planned |
-| core/39 | Profiler | `t39_profiler` | | planned |
-| core/40 | Benchmarking, threads and backends | `t40_benchmark_backends` | | planned |
-| core/41 | Accelerators and device memory | `t41_accelerators` | an accelerator for most demos | planned |
-| core/42 | Multiprocessing and futures | `t42_multiprocessing` | | planned |
-| core/43 | Distributed basics on gloo | `t43_distributed` | | planned |
-| core/44 | DistributedDataParallel | `t44_ddp` | | planned |
+| core/39 | Profiler | `t39_profiler` | | done |
+| core/40 | Benchmarking, threads and backends | `t40_benchmark_backends` | | done |
+| core/41 | Accelerators and device memory | `t41_accelerators` | an accelerator for most demos | done |
+| core/42 | Multiprocessing and futures | `t42_multiprocessing` | | done |
+| core/43 | Distributed basics on gloo | `t43_distributed` | | done |
+| core/44 | DistributedDataParallel | `t44_ddp` | | done |
 | core/45 | DeviceMesh, DTensor and FSDP2 | `t45_dtensor_fsdp` | | planned |
 | core/46 | Pipelining and distributed checkpoint | `t46_pipelining_dcp` | | planned |
 | core/47 | RPC framework | `t47_rpc` | not on Windows | planned |

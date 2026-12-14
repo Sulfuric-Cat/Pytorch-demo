@@ -100,6 +100,18 @@ def load_inventory(library: str, refresh: bool = False) -> dict[str, tuple[str, 
     return objects
 
 
+def _is_declared_field(cls: object, attr: str) -> bool:
+    """Is `attr` a dataclass field or class annotation of `cls` (or a base class)?"""
+    if not isinstance(cls, type):
+        return False
+    for klass in cls.__mro__:
+        if attr in getattr(klass, "__dataclass_fields__", {}) or attr in vars(klass).get(
+            "__annotations__", {}
+        ):
+            return True
+    return False
+
+
 def exists_in_package(name: str) -> bool:
     """Can `name` be imported and resolved in the installed packages?"""
     parts = name.split(".")
@@ -108,8 +120,13 @@ def exists_in_package(name: str) -> bool:
             obj = importlib.import_module(".".join(parts[:cut]))
         except Exception:
             continue
+        rest = parts[cut:]
         try:
-            for attr in parts[cut:]:
+            for i, attr in enumerate(rest):
+                if not hasattr(obj, attr) and i == len(rest) - 1 and _is_declared_field(obj, attr):
+                    # A dataclass field or annotated attribute without a default
+                    # exists on instances only, yet the docs list it on the class.
+                    return True
                 obj = getattr(obj, attr)
         except AttributeError:
             return False

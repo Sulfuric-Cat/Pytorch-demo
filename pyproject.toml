@@ -12,6 +12,9 @@ dependencies = [
     "matplotlib>=3.10",
     # torch.utils.tensorboard is part of core torch but needs this package at runtime.
     "tensorboard==2.22.0",
+    # torch prints some tables with it (FlopCounterMode.get_table, DTensor's
+    # visualize_sharding) without depending on it.
+    "tabulate>=0.9",
 ]
 
 # One concern per extra, so any one can be installed alone:

@@ -2252,6 +2252,7 @@ source = { editable = "." }
 dependencies = [
     { name = "matplotlib" },
     { name = "numpy" },
+    { name = "tabulate" },
     { name = "tensorboard" },
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-10-torch-tour-cpu') or (extra == 'extra-10-torch-tour-cpu' and extra == 'extra-10-torch-tour-cuda')" },
     { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "(extra == 'extra-10-torch-tour-cpu' and extra == 'extra-10-torch-tour-cuda') or (extra != 'extra-10-torch-tour-cpu' and extra != 'extra-10-torch-tour-cuda')" },
@@ -2389,6 +2390,7 @@ requires-dist = [
     { name = "onnxruntime", marker = "extra == 'onnx'", specifier = ">=1.32" },
     { name = "onnxscript", marker = "extra == 'onnx'", specifier = ">=0.7" },
     { name = "opacus", marker = "extra == 'opacus'", specifier = "==1.6.0" },
+    { name = "tabulate", specifier = ">=0.9" },
     { name = "tensorboard", specifier = "==2.22.0" },
     { name = "tensordict", marker = "extra == 'rl'", specifier = "==0.15.7" },
     { name = "tensordict", marker = "extra == 'tensordict'", specifier = "==0.15.7" },

@@ -6,6 +6,7 @@ Same rules as `viz.common`: take plain data, return a matplotlib `Figure` (from
 
 from __future__ import annotations
 
+import textwrap
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -13,7 +14,14 @@ from matplotlib.figure import Figure
 
 from torch_tour.viz.common import PALETTE, new_figure
 
-__all__ = ["fx_mermaid", "grouped_bars", "stacked_counts"]
+__all__ = [
+    "check_matrix",
+    "dispatch_mermaid",
+    "fx_mermaid",
+    "grouped_bars",
+    "ops_and_sizes",
+    "stacked_counts",
+]
 
 # One mermaid node shape and color per fx opcode, so the kind of a node can be
 # read from its outline as well as from its color.
@@ -162,3 +170,132 @@ def stacked_counts(
     if title:
         ax.set_title(title, fontsize=10)
     return fig
+
+
+def ops_and_sizes(
+    counts: Mapping[str, Mapping[str, int]],
+    sizes: Mapping[str, float],
+    size_label: str = "serialized size (kB)",
+    title: str = "",
+) -> Figure:
+    """An operator histogram per variant, with the size of each variant beside it.
+
+    `counts` maps a variant (for example "optimize=False") to `{operator: count}`;
+    `sizes` maps the same variants to one number each. Both panels use the same
+    color per variant, so a bar on the right belongs to the bars of that color
+    on the left.
+    """
+    variants = list(counts)
+    operators = list(dict.fromkeys(op for ops in counts.values() for op in ops))
+    fig = new_figure(8.0, max(2.8, 0.9 + 0.14 * len(operators) * max(len(variants), 1)))
+    left, right = fig.subplots(1, 2, width_ratios=(3, 1.3))
+    height = 0.8 / max(len(variants), 1)
+    for j, variant in enumerate(variants):
+        ys = [i + (j - (len(variants) - 1) / 2) * height for i in range(len(operators))]
+        values = [counts[variant].get(op, 0) for op in operators]
+        bars = left.barh(
+            ys, values, height=height * 0.92, label=variant, color=PALETTE[j % len(PALETTE)]
+        )
+        # A zero count is the interesting case (the optimizer removed the
+        # operator), so it is written out rather than left as an empty gap.
+        left.bar_label(bars, labels=[str(v) for v in values], fontsize=6, padding=2)
+    left.set_yticks(range(len(operators)), operators, fontsize=8)
+    left.invert_yaxis()
+    left.set_xlabel("number of nodes")
+    left.xaxis.get_major_locator().set_params(integer=True)
+    left.spines[["top", "right"]].set_visible(False)
+    if len(variants) > 1:
+        left.legend(frameon=False, fontsize=8, loc="lower right")
+    names = list(sizes)
+    values = [float(sizes[name]) for name in names]
+    colors = [
+        PALETTE[variants.index(n) % len(PALETTE)] if n in variants else PALETTE[0] for n in names
+    ]
+    bars = right.bar(range(len(names)), values, color=colors)
+    right.bar_label(bars, labels=[f"{v:.3g}" for v in values], fontsize=7, padding=2)
+    # Variant names are long ("optimize=True (default)"): wrap them onto lines.
+    wrapped = [textwrap.fill(str(n).replace("=", "= "), 14, break_long_words=False) for n in names]
+    right.set_xticks(range(len(names)), wrapped, fontsize=7)
+    right.set_ylabel(size_label)
+    right.spines[["top", "right"]].set_visible(False)
+    if title:
+        fig.suptitle(title, fontsize=10)
+    return fig
+
+
+# Pass, fail and "not run" need colors that read as such, and are told apart
+# by more than hue: each cell also carries its word.
+_VERDICT_COLORS = {"pass": PALETTE[2], "fail": PALETTE[3], "n/a": PALETTE[7]}
+
+
+def check_matrix(
+    results: Mapping[str, Mapping[str, str]], title: str = "", column_width: float = 1.15
+) -> Figure:
+    """A grid of check results: one row per subject, one column per check.
+
+    `results` maps a row name to `{check: verdict}`, where a verdict is "pass",
+    "fail" or "n/a". Used for torch.library.opcheck on several operators.
+    """
+    from matplotlib.patches import Rectangle
+
+    rows = list(results)
+    columns = list(dict.fromkeys(c for checks in results.values() for c in checks))
+    fig = new_figure(2.4 + column_width * len(columns), 1.3 + 0.42 * len(rows))
+    ax = fig.subplots()
+    for r, row in enumerate(rows):
+        for c, column in enumerate(columns):
+            verdict = results[row].get(column, "n/a")
+            color = _VERDICT_COLORS.get(verdict, "#FFFFFF")
+            ax.add_patch(Rectangle((c, r), 1, 1, facecolor=color, edgecolor="white", alpha=0.6))
+            ax.text(c + 0.5, r + 0.5, verdict, ha="center", va="center", fontsize=8)
+    ax.set_xlim(0, len(columns))
+    ax.set_ylim(len(rows), 0)
+    labels = [textwrap.fill(c.replace("_", " "), 14) for c in columns]
+    ax.set_xticks([i + 0.5 for i in range(len(columns))], labels, fontsize=8)
+    ax.xaxis.tick_top()
+    ax.set_yticks([i + 0.5 for i in range(len(rows))], rows, fontsize=8)
+    ax.tick_params(length=0)
+    for side in ("top", "right", "bottom", "left"):
+        ax.spines[side].set_visible(False)
+    if title:
+        ax.set_xlabel(title, fontsize=10)
+    return fig
+
+
+# The path of one operator call, from the Python function to the kernel, with
+# the torch.library function that plugs into each stop. Dispatch keys are
+# visited from the top down; each layer does its work and passes the call on.
+_DISPATCH_LAYERS = (
+    ("python", "torch function called from Python", "__torch_function__ (torch.overrides)"),
+    ("vmap", "vmap (FuncTorchBatched key)", "register_vmap"),
+    ("autocast", "Autocast (AutocastCPU, AutocastCUDA, ...)", "register_autocast"),
+    ("autograd", "Autograd (AutogradCPU, ...)", "register_autograd"),
+    ("dispatch", "Python key: TorchDispatchMode, tensor subclasses", "register_torch_dispatch"),
+    ("fake", "FakeTensor / Meta (torch.compile, torch.export)", "register_fake"),
+    ("kernel", "Backend kernel (CPU, CUDA, ...)", "custom_op body, register_kernel"),
+)
+
+
+def dispatch_mermaid(registered: Sequence[str] = ()) -> str:
+    """The layers an operator call passes through, as a mermaid flowchart.
+
+    `registered` names the layers (python, vmap, autocast, autograd, dispatch,
+    fake, kernel) that have a registration; they are drawn in color, the others
+    grey. FakeTensor and the backend kernel are alternatives: tracing uses the
+    first, a real call the second.
+    """
+    lines = ["flowchart TB"]
+    for key, layer, api in _DISPATCH_LAYERS:
+        lines.append(f'    {key}["{_label(layer)}<br/><i>{_label(api)}</i>"]:::{_css(key)}')
+    lines += [
+        "    python -->|enters the dispatcher| vmap",
+        "    vmap --> autocast",
+        "    autocast --> autograd",
+        "    autograd --> dispatch",
+        "    dispatch -->|tracing| fake",
+        "    dispatch -->|real tensors| kernel",
+    ]
+    for key, _, _ in _DISPATCH_LAYERS:
+        color = PALETTE[2] if key in registered else PALETTE[7]
+        lines.append(f"    classDef {_css(key)} fill:{color}55,stroke:#555,color:#000")
+    return "\n".join(lines)

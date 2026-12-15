@@ -37,6 +37,11 @@ onnx = optional_import("onnx")
 onnxruntime = optional_import("onnxruntime")
 onnxscript = optional_import("onnxscript")
 
+# torch.onnx.export imports onnxscript (and onnx) itself, so every demo needs
+# the libraries, not only those that call them directly. Listing them per demo
+# lets the GUI show the reason instead of an ImportError.
+_LIBS = ("lib:onnx", "lib:onnxruntime", "lib:onnxscript")
+
 TOPIC = Topic(
     id="core/36",
     title="ONNX export",
@@ -45,7 +50,7 @@ TOPIC = Topic(
         "ONNXProgram holds, dynamic batch sizes, checking the result against ONNX Runtime, "
         "the debugging options, and custom operators and translations."
     ),
-    requires=("lib:onnx", "lib:onnxruntime", "lib:onnxscript"),
+    requires=_LIBS,
     apis=(
         Api("torch.onnx.export"),
         Api("torch.onnx.ONNXProgram"),
@@ -72,6 +77,8 @@ TOPIC = Topic(
         Api("torch.onnx.OnnxExporterError"),
         Api("torch.onnx.is_in_onnx_export"),
         Api("torch.onnx.ops.symbolic"),
+        Api("torch.onnx.ops.symbolic_multi_out"),
+        Api("torch.onnx.ops.rotary_embedding"),
         Api("torch.onnx.ops.attention"),
         Api("torch.onnx.ops.aten_decompositions"),
         Api("torch.onnx.verification.verify_onnx_program"),
@@ -172,9 +179,53 @@ def _ops(program: torch.onnx.ONNXProgram) -> dict[str, int]:
     return dict(counts.most_common())
 
 
+def _fx_ops(ep: torch.export.ExportedProgram) -> dict[str, int]:
+    """How often each operator occurs in a torch.export graph."""
+    counts = Counter(str(n.target) for n in ep.graph.nodes if n.op == "call_function")
+    return {name: n for name, n in counts.most_common() if "getitem" not in name}
+
+
 def _dims(value: Any) -> list[Any]:
     """Shape of a graph input or output: ints for fixed sizes, names for dynamic ones."""
     return [d.dim_param or d.dim_value for d in value.type.tensor_type.shape.dim]
+
+
+def _graph_rows(proto: Any) -> list[dict[str, Any]]:
+    """An ONNX graph as the rows viz.compiler.fx_mermaid draws.
+
+    ONNX nodes consume and produce named values, not other nodes, so each value
+    is mapped to the row that produces it: a graph input, an initializer or a node.
+    """
+    graph = proto.graph
+    producer: dict[str, str] = {}
+    rows: list[dict[str, Any]] = []
+    for value in graph.input:
+        producer[value.name] = value.name
+        rows.append({"name": value.name, "op": "placeholder", "shape": _dims(value)})
+    for init in graph.initializer:
+        producer[init.name] = init.name
+        rows.append({"name": init.name, "op": "get_attr", "shape": list(init.dims)})
+    for node in graph.node:
+        for out in node.output:
+            producer[out] = node.name
+        rows.append(
+            {
+                "name": node.name,
+                "op": "call_function",
+                "target": (f"{node.domain}::" if node.domain else "") + node.op_type,
+                "inputs": [producer[i] for i in node.input if i in producer],
+            }
+        )
+    for value in graph.output:
+        rows.append(
+            {
+                "name": f"output: {value.name}",
+                "op": "output",
+                "inputs": [producer[value.name]],
+                "shape": _dims(value),
+            }
+        )
+    return rows
 
 
 def _model_and_input(batch: int = 2, size: int = 8) -> tuple[nn.Module, torch.Tensor]:
@@ -188,7 +239,7 @@ def _model_and_input(batch: int = 2, size: int = 8) -> tuple[nn.Module, torch.Te
     return model, torch.randn(batch, 1, size, size)
 
 
-@demo("torch.onnx.export and the ONNXProgram", slow=True)
+@demo("torch.onnx.export and the ONNXProgram", slow=True, requires=_LIBS)
 def onnx_program_tour(batch: int = 2, size: int = 8) -> dict[str, Any]:
     """Export a small conv net with a dynamic batch size and look at what comes back."""
     model, x = _model_and_input(batch, size)
@@ -221,9 +272,10 @@ def onnx_program_tour(batch: int = 2, size: int = 8) -> dict[str, Any]:
         },
         "graph inputs": {value.name: _dims(value) for value in proto.graph.input},
         "graph outputs": {value.name: _dims(value) for value in proto.graph.output},
-        "initializers (weights)": {
+        "initializers (weights and constants)": {
             init.name: list(init.dims) for init in proto.graph.initializer
         },
+        "graph rows": _graph_rows(proto),
         "operators": _ops(program),
         # The torch.export program the ONNX graph was translated from is kept.
         "exported_program": type(program.exported_program).__name__,
@@ -232,7 +284,7 @@ def onnx_program_tour(batch: int = 2, size: int = 8) -> dict[str, Any]:
     }
 
 
-@demo("Checking against ONNX Runtime", slow=True, fast={"batches": "1,3"})
+@demo("Checking against ONNX Runtime", slow=True, requires=_LIBS, fast={"batches": "1,3"})
 def torch_vs_onnxruntime(batches: str = "1,2,7,32") -> dict[str, Any]:
     """Save the model, load the file with onnxruntime alone and compare the numbers.
 
@@ -279,7 +331,7 @@ def torch_vs_onnxruntime(batches: str = "1,2,7,32") -> dict[str, Any]:
     # the ONNX model on the example inputs and reports per-output differences.
     info: VerificationInfo = _quiet(verify_onnx_program, program, (x,))[0]
     # The testing helper raises AssertionError instead of returning numbers.
-    _quiet(assert_onnx_program, program, atol=1e-5)
+    _quiet(assert_onnx_program, program, rtol=1e-4, atol=1e-5)
     program.release()
     by_hand = VerificationInfo.from_tensors("demo", torch.ones(3), torch.ones(3) + 1e-3)
     return {
@@ -294,12 +346,28 @@ def torch_vs_onnxruntime(batches: str = "1,2,7,32") -> dict[str, Any]:
     }
 
 
-@demo("Operator histogram and the optimizer", slow=True)
-def operator_histogram(opset_version: int = 20) -> dict[str, Any]:
-    """Count ONNX operators with and without graph optimization."""
-    model, x = _model_and_input()
-    raw, _ = _export(model, (x,), optimize=False, opset_version=opset_version)
-    optimized, _ = _export(model, (x,), optimize=True, opset_version=opset_version)
+@demo(
+    "Operator histogram, model size and the optimizer",
+    slow=True,
+    requires=_LIBS,
+    fast={"model": "conv net"},
+)
+def operator_histogram(model: str = "transformer layer", opset_version: int = 20) -> dict[str, Any]:
+    """Count ONNX operators and bytes with and without graph optimization.
+
+    `model` is "conv net" (convolution, batch norm, linear) or "transformer
+    layer" (one nn.TransformerEncoderLayer, which shows more reshaping work).
+    """
+    if model == "conv net":
+        net, x = _model_and_input()
+    else:
+        torch.manual_seed(0)
+        # dropout=0 and eval(): export captures the module in its current mode,
+        # and a dropout node would make the comparison with onnxruntime random.
+        net = nn.TransformerEncoderLayer(16, 2, 32, dropout=0.0, batch_first=True).eval()
+        x = torch.randn(2, 5, 16)
+    raw, _ = _export(net, (x,), optimize=False, opset_version=opset_version)
+    optimized, _ = _export(net, (x,), optimize=True, opset_version=opset_version)
     stages = {"optimize=False": _ops(raw), "optimize=True (default)": _ops(optimized)}
     sizes = {
         "optimize=False": raw.model_proto.ByteSize(),
@@ -309,20 +377,41 @@ def operator_histogram(opset_version: int = 20) -> dict[str, Any]:
     # optimize() can also be called later; it works in place on the program.
     raw.optimize()
     stages["after raw.optimize()"] = _ops(raw)
+    sizes["after raw.optimize()"] = raw.model_proto.ByteSize()
+    graph = optimized.model_proto.graph
+    weights = {init.name: list(init.dims) for init in graph.initializer}
+    # Most of a small model's file is not weights: every node carries
+    # metadata_props with its torch source location, module path and fx node.
+    metadata = sum(prop.ByteSize() for node in graph.node for prop in node.metadata_props)
+    breakdown = {
+        "initializers (weights and constants)": sum(i.ByteSize() for i in graph.initializer),
+        "node metadata_props": metadata,
+        "everything else": optimized.model_proto.ByteSize()
+        - metadata
+        - sum(i.ByteSize() for i in graph.initializer),
+    }
     raw.release()
     optimized.release()
-    return {
-        "operator counts": stages,
-        "serialized bytes": sizes,
+    facts: dict[str, Any] = {
         "opset": opset_version,
-        # Constant folding merged batch norm into the convolution weights.
-        "BatchNormalization survives optimization": "BatchNormalization"
-        in stages["optimize=True (default)"],
+        "nodes": {name: sum(counts.values()) for name, counts in stages.items()},
+        "parameters in the torch model": sum(p.numel() for p in net.parameters()),
+        "weight bytes (float32)": 4 * sum(p.numel() for p in net.parameters()),
+        "bytes of the optimized model by part": breakdown,
+        "initializers after optimization": weights,
         "both give the same result": torch.allclose(a, b, atol=1e-5),
+        "max abs difference to torch": float((b - net(x).detach()).abs().max()),
     }
+    if model == "conv net":
+        # Constant folding merged batch norm into the convolution: the Conv
+        # node keeps its name but its weights are now different numbers.
+        facts["BatchNormalization survives optimization"] = (
+            "BatchNormalization" in stages["optimize=True (default)"]
+        )
+    return {"operator counts": stages, "serialized bytes": sizes, "facts": facts}
 
 
-@demo("Reports, verification and saving options", slow=True)
+@demo("Reports, verification and saving options", slow=True, requires=_LIBS)
 def export_options() -> dict[str, Any]:
     """The debugging switches of torch.onnx.export and the ways to save weights."""
     model, x = _model_and_input()
@@ -355,7 +444,7 @@ def export_options() -> dict[str, Any]:
             proto = onnx.load(str(target / "net.onnx"), load_external_data=False)
             saved[label] = {
                 "files": sorted(p.name for p in target.iterdir()),
-                "weights in the file": len(proto.graph.initializer),
+                "initializer entries": len(proto.graph.initializer),
                 "graph inputs": len(proto.graph.input),
             }
     program.release()
@@ -374,7 +463,7 @@ def export_options() -> dict[str, Any]:
     }
 
 
-@demo("From an ExportedProgram; editing the ONNXProgram", slow=True)
+@demo("From an ExportedProgram; editing the ONNXProgram", slow=True, requires=_LIBS)
 def from_exported_program(axis_name: str = "N") -> dict[str, Any]:
     """Export in two explicit steps, then rename an axis, swap weights and probe values."""
     torch.manual_seed(0)
@@ -416,7 +505,7 @@ def from_exported_program(axis_name: str = "N") -> dict[str, Any]:
     }
 
 
-@demo("ExportableModule and InputObserver", slow=True)
+@demo("ExportableModule and InputObserver", slow=True, requires=_LIBS)
 def exportable_and_observer() -> dict[str, Any]:
     """Two helpers that take the bookkeeping out of an export call."""
     torch.manual_seed(0)
@@ -447,15 +536,16 @@ def exportable_and_observer() -> dict[str, Any]:
         "inferred example argument shapes": [tuple(a.shape) for a in args],
         "inferred dynamic_shapes": str(shapes),
         "exported input shape": str(observed.model.graph.inputs[0].shape),
-        "check_discrepancies": [
-            {k: row[k] for k in ("index", "SUCCESS", "abs")} for row in checks
-        ],
+        "check_discrepancies": [{k: row[k] for k in ("index", "SUCCESS", "abs")} for row in checks],
     }
 
 
-@demo("Operators ONNX has and torch has not", slow=True)
-def custom_operators() -> dict[str, Any]:
-    """Emit a node for an operator only the runtime knows, and use torch.onnx.ops."""
+@demo("Operators ONNX has and torch has not", slow=True, requires=_LIBS)
+def custom_operators(heads: int = 2) -> dict[str, Any]:
+    """Emit nodes for operators only the runtime knows, and use torch.onnx.ops.
+
+    `heads` is the number of attention heads; the feature size is 4 per head.
+    """
     seen: list[bool] = []
 
     class FancyRelu(nn.Module):
@@ -463,8 +553,8 @@ def custom_operators() -> dict[str, Any]:
             seen.append(torch.onnx.is_in_onnx_export())
             if torch.onnx.is_in_onnx_export():
                 # A placeholder node for an operator that only the target
-                # runtime implements. It computes nothing here; dtype and shape
-                # tell the exporter what the result will look like.
+                # runtime implements. In eager mode it would return zeros;
+                # dtype and shape tell the exporter what the result looks like.
                 y = torch.onnx.ops.symbolic(
                     "custom_domain::FancyRelu",
                     (x,),
@@ -476,17 +566,45 @@ def custom_operators() -> dict[str, Any]:
                 return y + 1
             return torch.relu(x) * 0.5 + 1
 
+    class SplitTwo(nn.Module):
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            if torch.onnx.is_in_onnx_export():
+                # The same for an operator with several outputs: one dtype and
+                # one shape per output.
+                low, high = torch.onnx.ops.symbolic_multi_out(
+                    "custom_domain::SplitTwo",
+                    (x,),
+                    {},
+                    dtypes=(x.dtype, x.dtype),
+                    shapes=(x.shape, x.shape),
+                    version=1,
+                )
+                return low + high
+            return x
+
     class Attention(nn.Module):
         def forward(self, q: torch.Tensor) -> torch.Tensor:
             # torch.onnx.ops also has real operators that mirror recent ONNX
             # ones: they compute in eager mode and export one to one.
-            return torch.onnx.ops.attention(q, q, q, q_num_heads=2, kv_num_heads=2)[0]
+            return torch.onnx.ops.attention(q, q, q, q_num_heads=heads, kv_num_heads=heads)[0]
+
+    class Rope(nn.Module):
+        def forward(self, x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
+            return torch.onnx.ops.rotary_embedding(x, cos, sin)
 
     x = torch.randn(2, 3)
     FancyRelu()(x)  # an ordinary call: the flag is False
     fancy, _ = _export(FancyRelu(), (x,))
+    split, _ = _export(SplitTwo(), (x,))
+    try:
+        # ONNX Runtime has no kernel for the made-up domain, so the file is
+        # valid ONNX that this runtime cannot execute.
+        split(x)
+        run_custom = "ran"
+    except Exception as err:
+        run_custom = f"{type(err).__name__}: {str(err).splitlines()[0][:160]}"
 
-    q = torch.randn(2, 5, 8)
+    q = torch.randn(2, 5, 4 * heads)
     try:
         _export(Attention(), (q,))
         attention_default = "exported"
@@ -495,24 +613,48 @@ def custom_operators() -> dict[str, Any]:
     # The Attention operator entered ONNX with opset 23, newer than the default.
     attention, _ = _export(Attention(), (q,), opset_version=23)
     (attended,) = attention(q)
-    fancy.release()
-    attention.release()
+
+    # Rotary position embedding on (batch, heads, sequence, head size), with
+    # one cos/sin row per position.
+    seq, half = 5, 4
+    angles = torch.arange(seq)[:, None] / 10000 ** (torch.arange(half) / half)
+    cos, sin = angles.cos()[None].contiguous(), angles.sin()[None].contiguous()
+    tokens = torch.randn(1, heads, seq, 2 * half)
+    rope, _ = _export(Rope(), (tokens, cos, sin), opset_version=23)
+    (rotated,) = rope(tokens, cos, sin)
+    for program in (fancy, split, attention, rope):
+        program.release()
+
+    # The way back: in a torch.export program the ONNX-mirroring operators are
+    # single nodes; this table rewrites them into ATen for non-ONNX backends.
+    ep = torch.export.export(Attention(), (q,))
+    aten = ep.run_decompositions(torch.onnx.ops.aten_decompositions())
     return {
         "is_in_onnx_export() seen in forward": {"eager call": seen[0], "during export": seen[1]},
-        "symbolic op: operators": _ops(fancy),
-        "symbolic op: opsets": {
+        "symbolic: operators": _ops(fancy),
+        "symbolic: opsets": {
             imp.domain or "ai.onnx": imp.version for imp in fancy.model_proto.opset_import
         },
+        "symbolic_multi_out: outputs of the custom node": list(
+            split.model_proto.graph.node[0].output
+        ),
+        "running the custom node in onnxruntime": run_custom,
         "ops.attention at the default opset": attention_default,
         "ops.attention at opset 23": _ops(attention),
         "attention: onnxruntime equals eager": torch.allclose(attended, Attention()(q), atol=1e-5),
-        "decompositions the exporter adds for torch.onnx.ops": len(
-            torch.onnx.ops.aten_decompositions()
+        "ops.rotary_embedding at opset 23": _ops(rope),
+        "rotary: onnxruntime equals eager": torch.allclose(
+            rotated, Rope()(tokens, cos, sin), atol=1e-5
         ),
+        "torch.onnx.ops.aten_decompositions() covers": [
+            str(op) for op in torch.onnx.ops.aten_decompositions()
+        ],
+        "attention in torch.export, before": list(_fx_ops(ep)),
+        "after run_decompositions(aten_decompositions())": list(_fx_ops(aten)),
     }
 
 
-@demo("Custom translations and export failures", slow=True)
+@demo("Custom translations and export failures", slow=True, requires=_LIBS)
 def custom_translation() -> dict[str, Any]:
     """Override how one ATen operator becomes ONNX, and read the error of a failed export."""
 
@@ -542,7 +684,9 @@ def custom_translation() -> dict[str, Any]:
         _export(Branchy(), (x,))
         failure = "exported"
     except torch.onnx.OnnxExporterError as err:
-        # Every exporter error derives from OnnxExporterError. The message is
+        # The errors of the three export stages (capture, translation,
+        # dispatch) derive from OnnxExporterError; errors of onnxscript's
+        # version converter do not (see the attention demo). The message is
         # colored for terminals; the escape codes are removed for display.
         first = re.sub(r"\x1b\[[0-9;]*m", "", str(err).splitlines()[0])
         failure = f"{type(err).__name__}: {first}"

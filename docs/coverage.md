@@ -86,18 +86,18 @@ IDs are stable. A topic's module is `src/torch_tour/<group>/tNN_<name>.py` and i
 | core/33 | torch.export | `t33_export` | | done |
 | core/34 | Control flow operators and symbolic numbers | `t34_control_flow` | | done |
 | core/35 | torch.fx | `t35_fx` | | done |
-| core/36 | ONNX export | `t36_onnx` | `onnx` extra | planned |
-| core/37 | AOTInductor | `t37_aotinductor` | C++ compiler | planned |
-| core/38 | Custom operators and `__torch_function__` | `t38_custom_ops` | | planned |
+| core/36 | ONNX export | `t36_onnx` | `onnx` extra | done |
+| core/37 | AOTInductor | `t37_aotinductor` | C++ compiler | done |
+| core/38 | Custom operators and `__torch_function__` | `t38_custom_ops` | | done |
 | core/39 | Profiler | `t39_profiler` | | done |
 | core/40 | Benchmarking, threads and backends | `t40_benchmark_backends` | | done |
 | core/41 | Accelerators and device memory | `t41_accelerators` | an accelerator for most demos | done |
 | core/42 | Multiprocessing and futures | `t42_multiprocessing` | | done |
 | core/43 | Distributed basics on gloo | `t43_distributed` | | done |
 | core/44 | DistributedDataParallel | `t44_ddp` | | done |
-| core/45 | DeviceMesh, DTensor and FSDP2 | `t45_dtensor_fsdp` | | planned |
-| core/46 | Pipelining and distributed checkpoint | `t46_pipelining_dcp` | | planned |
-| core/47 | RPC framework | `t47_rpc` | not on Windows | planned |
+| core/45 | DeviceMesh, DTensor and FSDP2 | `t45_dtensor_fsdp` | | done |
+| core/46 | Pipelining and distributed checkpoint | `t46_pipelining_dcp` | | done |
+| core/47 | RPC framework | `t47_rpc` | not on Windows | done |
 | core/48 | Packaging and hub | `t48_package_hub` | download toggle for hub | done |
 | core/49 | Testing, monitoring and logging | `t49_testing_logging` | | done |
 | core/50 | C++ extensions | `t50_cpp_extension` | C++ compiler | done |

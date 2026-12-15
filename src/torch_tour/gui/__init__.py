@@ -174,12 +174,17 @@ def table(
     rows: Sequence[Mapping[str, Any]], page_size: int = 20, selection: str | None = None
 ) -> Any:
     """A list of dicts as a sortable table."""
+    if isinstance(rows, Unavailable):
+        # Lets a notebook write gui.table(gui.run(...)) without checking first.
+        return unavailable(rows)
     clean = [{k: _plain(v) for k, v in row.items()} for row in rows]
     return mo.ui.table(clean, page_size=page_size, selection=selection, show_column_summaries=False)
 
 
 def facts(values: Mapping[str, Any]) -> mo.Html:
     """A dict as a two-column table, for small sets of named results."""
+    if isinstance(values, Unavailable):
+        return unavailable(values)
     lines = "\n".join(f"| {_cell(key)} | {_code(_plain(value))} |" for key, value in values.items())
     return mo.md(f"| | |\n|:---|:---|\n{lines}")
 

@@ -662,6 +662,27 @@ The docs site documents 31 objects and still says 1.0.0. Most rows come from the
 
 ---
 
+# API audit
+
+`tools/audit_api.py` compares the APIs the topics declare with the objects listed in each library's Sphinx inventory. An object documented under several paths (for example `torch.nn.ELU` and `torch.nn.modules.activation.ELU`) counts once.
+
+At the end of Phase 2 the core topics declare **1,806 of the 2,797** distinct documented `torch` classes, functions and exceptions (65%). The rest falls into these groups, counted by the tool:
+
+| Undeclared objects | Count | Why |
+|---|---|---|
+| `torch.fx` passes and experimental internals | 237 | Pass infrastructure and research modules without usage docs; the public FX API is core/35 |
+| GPU- or vendor-only APIs (`torch.cuda`, `torch.xpu`, `torch.mps`, cuDNN, MIOpen, symmetric memory) | 222 | Need hardware this project cannot test; core/41 shows the device-agnostic subset and the main per-backend calls |
+| `torch.distributed` internals and specialised options | 163 | Planner, staging and storage internals, FSDP tuning setters, elastic agents; the user-facing APIs are core/43 to core/47 |
+| Deprecated or legacy names | about 110 | Typed storages, `Variable`, `torch.svd`, `torch.lu`, `torch.norm`, `torch.range`, `set_default_tensor_type`, the old `weight_norm`/`spectral_norm` hooks, `torch.cpu.amp`, TorchScript parsers, the deprecated ONNX registration functions; see Excluded |
+| In-place `name_` variants of functions that are shown | 71 | Same behaviour as the function, writing into the input |
+| `torch.utils` internals (benchmark examples and helpers) | 64 | Example scripts and implementation modules of `torch.utils.benchmark` |
+| Low-level ATen entry points behind public APIs | about 90 | `torch.lstm`, `torch.batch_norm_*`, `torch.mkldnn_*`, `torch.native_*`, `torch.*_copy`, functional losses re-exported at top level; the public `nn` and `nn.functional` forms are shown |
+| Quantization | 30 | Excluded: use torchao |
+
+Known real gaps, not yet demonstrated: the `torch.accelerator.random` functions (new in 2.15), `torch.hash_tensor`, `torch.export.pt2_archive`, and `torch.numa.binding`.
+
+Run `uv run python tools/audit_api.py --gaps torch` for the full list.
+
 # Excluded: deprecated or legacy APIs
 
 These are not demonstrated. Each row names what to use instead and where this project shows the replacement.

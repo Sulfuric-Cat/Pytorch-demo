@@ -50,3 +50,25 @@ def test_print_options_summarise_long_tensors():
     out = topic.print_options(precision=1, edgeitems=1)
     assert "..." in out["custom: 2000 elements"]
     assert out["custom: 2000 elements"].count(",") < out["default: 2000 elements"].count(",")
+
+
+def test_more_constructors_claims():
+    out = topic.more_constructors(fill=2.5)
+    assert out["full_like(int tensor, 2.5)"] == [2, 2, 2]
+    assert out["ones_like(int tensor).dtype"] == "int64"
+    assert out["empty_strided((2, 3), (1, 2)).stride()"] == (1, 2)
+    assert out["empty_permuted((2, 3, 4), (0, 2, 1)).stride()"] == (12, 1, 3)
+    assert out["asarray(ndarray) sees the later change"] is True
+    assert out["asarray(ndarray, copy=True) sees it"] is False
+    assert out["asarray(tensor) is the same object"] is True
+    assert out["from_file(...) values"] == [0.0, 1.0, 2.0, 3.0, 4.0]
+    assert out["from_file(shared=True): file now starts with"] == 42.0
+
+
+def test_predicates_claims():
+    rows = {row["input"]: row for row in topic.predicates()}
+    assert rows["uint8 tensor"]["is_signed"] is False
+    assert rows["complex64 tensor"]["is_complex"] is True
+    assert rows["inference tensor"]["is_inference"] is True
+    assert rows["float32 tensor"]["typename"] == "torch.FloatTensor"
+    assert "ambiguous" in rows["is_nonzero / is_storage"]["typename"]

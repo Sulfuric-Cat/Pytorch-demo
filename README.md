@@ -5,7 +5,7 @@ A study app for PyTorch 2.15 and its official libraries. Each topic shows workin
 - **Part 1, Core**: the `torch` package.
 - **Part 2, Ecosystem**: torchvision, torchaudio, torchcodec, torchdata, torchao, tensordict, TorchRL, torchrec, ExecuTorch, Captum, Opacus.
 
-**Status: phase 1 of 3.** The coverage map, the project skeleton and one finished topic (`core/01`) exist. The other 116 topics are planned in [docs/coverage.md](docs/coverage.md).
+**Status: phase 2 of 3.** All 50 core topics (Part 1, the `torch` package) are built and tested. The 67 ecosystem topics (Part 2) are planned in [docs/coverage.md](docs/coverage.md) and come next.
 
 ## Setup
 
@@ -163,4 +163,4 @@ uv run python tools/audit_api.py --gaps torch
 
 ## Tested on
 
-Developed and tested on Linux x86_64, CPU only, Python 3.13. The lockfile resolves for Windows and the code is written for it, but it has not been run on Windows, on a GPU, or on macOS yet. `.github/workflows/ci.yml` runs the tests on Ubuntu and Windows once the project is pushed to GitHub.
+Developed and tested on Linux x86_64, CPU only, Python 3.13, with gcc and ninja available (so the compiler topics ran here, not only their skip paths). The lockfile resolves for Windows and the code is written for it, but it has not been run on Windows, on a GPU, or on macOS yet. `.github/workflows/ci.yml` runs the tests on Ubuntu and Windows once the project is pushed to GitHub.

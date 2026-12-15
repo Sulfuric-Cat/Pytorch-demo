@@ -39,13 +39,13 @@ def test_topic_is_complete(entry):
 @pytest.mark.parametrize("entry", ENTRIES, ids=lambda e: e.topic.id)
 def test_listed_apis_appear_in_the_code(entry):
     """Every API a topic claims to demonstrate must be used in its demos."""
-    code = "\n".join(inspect.getsource(fn) for fn in entry.demos())
-    code += "\n".join(
+    # Demos, helper functions and helper classes (a custom Tracer, Joinable or
+    # pruning method is how some APIs are demonstrated). Same rule as
+    # tools/check_topic.py, so the two never disagree.
+    code = "\n".join(
         inspect.getsource(obj)
-        for name, obj in vars(entry.module).items()
-        if inspect.isfunction(obj)
-        and obj.__module__ == entry.module_name
-        and not hasattr(obj, "__demo__")
+        for obj in vars(entry.module).values()
+        if (inspect.isfunction(obj) or inspect.isclass(obj)) and obj.__module__ == entry.module_name
     )
     unused = [
         api.name

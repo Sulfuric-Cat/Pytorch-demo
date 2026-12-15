@@ -10,7 +10,9 @@ Docs: https://docs.pytorch.org/docs/stable/torch.html#creation-ops
 
 from __future__ import annotations
 
+import tempfile
 import time
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -47,6 +49,7 @@ TOPIC = Topic(
         Api("torch.polar"),
         Api("torch.is_tensor"),
         Api("torch.numel"),
+        Api("torch.Tensor"),
         Api("torch.Tensor.new_zeros"),
         Api("torch.dtype"),
         Api("torch.finfo", url="https://docs.pytorch.org/docs/2.15/type_info.html#torch.finfo"),
@@ -67,6 +70,23 @@ TOPIC = Topic(
         Api("torch.accelerator.synchronize"),
         Api("torch.get_device_module"),
         Api("torch.set_default_device"),
+        Api("torch.empty_like"),
+        Api("torch.full_like"),
+        Api("torch.ones_like"),
+        Api("torch.empty_strided"),
+        Api("torch.empty_permuted"),
+        Api("torch.asarray"),
+        Api("torch.scalar_tensor"),
+        Api("torch.from_file"),
+        Api("torch.get_default_device"),
+        Api("torch.is_floating_point"),
+        Api("torch.is_complex"),
+        Api("torch.is_signed"),
+        Api("torch.is_nonzero"),
+        Api("torch.is_same_size"),
+        Api("torch.is_inference"),
+        Api("torch.is_storage"),
+        Api("torch.typename"),
     ),
     docs=(
         "https://docs.pytorch.org/docs/stable/tensors.html",
@@ -448,3 +468,99 @@ def print_options(
     finally:
         torch.set_printoptions(profile="default")  # process-wide setting: always restore it
     return before | after
+
+
+@demo("More constructors: like-functions, raw layouts, asarray and files")
+def more_constructors(fill: float = 2.5) -> dict[str, Any]:
+    """The constructors not in the gallery, each with the detail that trips people up."""
+    ints = torch.arange(3)
+    base = torch.arange(6.0).reshape(2, 3)
+    array = np.arange(4.0)
+    shared = torch.asarray(array)
+    copied = torch.asarray(array, copy=True)
+    # Changing the array afterwards shows which of the two shares its memory.
+    array[0] = 99.0
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "values.bin"
+        np.arange(5, dtype=np.float32).tofile(path)
+        # from_file maps the file rather than reading it. With shared=False the
+        # mapping is private: the tensor's own writes stay in memory, but it can
+        # still see later changes to the file, so the values are copied out now.
+        from_disk = torch.from_file(str(path), size=5, dtype=torch.float32).tolist()
+        # shared=True maps the file: writes to the tensor land in the file.
+        mapped = torch.from_file(str(path), shared=True, size=5, dtype=torch.float32)
+        mapped[0] = 42.0
+        del mapped
+        written_back = float(np.fromfile(path, dtype=np.float32)[0])
+    return {
+        # *_like copies shape, dtype and device from its argument, including an
+        # integer dtype: the fill value is then truncated, not promoted.
+        f"full_like(int tensor, {fill})": torch.full_like(ints, fill).tolist(),
+        "ones_like(int tensor).dtype": _name(torch.ones_like(ints).dtype),
+        "empty_like(base): same shape, values undefined": tuple(torch.empty_like(base).shape),
+        # empty_strided sets the memory layout directly; (1, 2) strides on a 2x3
+        # tensor make it column-major, so it is not contiguous.
+        "empty_strided((2, 3), (1, 2)).stride()": torch.empty_strided((2, 3), (1, 2)).stride(),
+        # empty_permuted gives the logical shape, with dimensions laid out in memory
+        # in the order given: (0, 2, 1) puts the last dimension before the middle one.
+        "empty_permuted((2, 3, 4), (0, 2, 1)).stride()": torch.empty_permuted(
+            (2, 3, 4), (0, 2, 1)
+        ).stride(),
+        # asarray follows the NumPy/array-API rule: share when possible, copy on request.
+        "asarray(ndarray) sees the later change": shared[0].item() == 99.0,
+        "asarray(ndarray, copy=True) sees it": copied[0].item() == 99.0,
+        "asarray(tensor) is the same object": torch.asarray(base) is base,
+        "scalar_tensor(3)": repr(torch.scalar_tensor(3)),
+        "from_file(...) values": from_disk,
+        "from_file(shared=True): file now starts with": written_back,
+        "get_default_device()": str(torch.get_default_device()),
+    }
+
+
+@demo("Asking a tensor what it is: predicates")
+def predicates() -> list[dict[str, Any]]:
+    """The is_* functions, plus typename, on a few kinds of input."""
+    with torch.inference_mode():
+        inference = torch.ones(2)
+    samples = {
+        "float32 tensor": torch.ones(2),
+        "uint8 tensor": torch.ones(2, dtype=torch.uint8),
+        "complex64 tensor": torch.ones(2, dtype=torch.complex64),
+        # Created under inference_mode: cheaper, but it can never join autograd.
+        "inference tensor": inference,
+    }
+    rows = []
+    for name, t in samples.items():
+        rows.append(
+            {
+                "input": name,
+                "is_floating_point": torch.is_floating_point(t),
+                "is_complex": torch.is_complex(t),
+                # Unsigned integer and bool dtypes are not signed.
+                "is_signed": torch.is_signed(t),
+                "is_inference": torch.is_inference(t),
+                "is_same_size as ones(2)": torch.is_same_size(t, torch.ones(2)),
+                # The legacy type name encodes dtype (and device for CUDA tensors).
+                "typename": torch.typename(t),
+            }
+        )
+    # is_nonzero only accepts one element; for more it raises, like bool(tensor).
+    try:
+        torch.is_nonzero(torch.ones(2))
+        many = "no error"
+    except RuntimeError as err:
+        many = str(err)
+    rows.append(
+        {
+            "input": "is_nonzero / is_storage",
+            "is_floating_point": None,
+            "is_complex": None,
+            "is_signed": None,
+            "is_inference": None,
+            "is_same_size as ones(2)": None,
+            "typename": f"is_nonzero(tensor([1.])) = {torch.is_nonzero(torch.tensor([1.0]))}; "
+            f"with two elements: {many}; "
+            f"is_storage(t.untyped_storage()) = {torch.is_storage(torch.ones(1).untyped_storage())}",
+        }
+    )
+    return rows

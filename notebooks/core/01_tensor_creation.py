@@ -201,5 +201,26 @@ def _(edgeitems, gui, mo, precision, sci_mode, topic):
     )
 
 
+@app.cell
+def _(mo):
+    fill_value = mo.ui.slider(-3.0, 3.0, step=0.5, value=2.5, label="fill value", show_value=True)
+    fill_value
+    return (fill_value,)
+
+
+@app.cell
+def _(fill_value, gui, topic):
+    gui.demo(
+        topic.more_constructors,
+        gui.facts(gui.run(topic.more_constructors, fill=fill_value.value)),
+        note="Try a fraction: the integer tensor keeps its dtype and truncates the fill value.",
+    )
+
+
+@app.cell
+def _(gui, topic):
+    gui.demo(topic.predicates, gui.table(gui.run(topic.predicates)))
+
+
 if __name__ == "__main__":
     app.run()

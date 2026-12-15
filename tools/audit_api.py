@@ -112,6 +112,29 @@ def _is_declared_field(cls: object, attr: str) -> bool:
     return False
 
 
+_RESOLVED: dict[str, object] = {}
+
+
+def resolve(name: str) -> object | None:
+    """The object a dotted name refers to, or None if it cannot be imported."""
+    if name not in _RESOLVED:
+        obj = None
+        parts = name.split(".")
+        for cut in range(len(parts), 0, -1):
+            try:
+                obj = importlib.import_module(".".join(parts[:cut]))
+            except Exception:
+                continue
+            try:
+                for attr in parts[cut:]:
+                    obj = getattr(obj, attr)
+            except Exception:
+                obj = None
+            break
+        _RESOLVED[name] = obj
+    return _RESOLVED[name]
+
+
 def exists_in_package(name: str) -> bool:
     """Can `name` be imported and resolved in the installed packages?"""
     parts = name.split(".")
@@ -189,6 +212,7 @@ def main() -> int:
             else:
                 unknown.append(f"{entry.topic.id}: {api.name}")
 
+    # "documented" counts distinct objects, so aliases of one object count once.
     print(f"{'library':12} {'documented':>10} {'declared':>9} {'share':>6}")
     for library, inventory in inventories.items():
         documented = {
@@ -198,11 +222,26 @@ def main() -> int:
             and not name.startswith(NOT_COUNTED)
             and not any(part.startswith("_") for part in name.split("."))
         }
-        hit = documented & declared[library]
-        share = f"{100 * len(hit) / len(documented):.0f}%" if documented else "-"
-        print(f"{library:12} {len(documented):>10} {len(hit):>9} {share:>6}")
+        # The docs often list one object under several paths (torch.nn.ELU and
+        # torch.nn.modules.activation.ELU, torch.einsum and torch.functional.einsum).
+        # Count each object once: by identity where the name can be imported.
+        declared_ids = {id(obj) for obj in map(resolve, declared[library]) if obj is not None}
+        groups: dict[object, set[str]] = {}
+        for name in documented:
+            obj = resolve(name)
+            groups.setdefault(id(obj) if obj is not None else name, set()).add(name)
+        covered = {
+            key for key, names in groups.items() if key in declared_ids or names & declared[library]
+        }
+        share = f"{100 * len(covered) / len(groups):.0f}%" if groups else "-"
+        print(f"{library:12} {len(groups):>10} {len(covered):>9} {share:>6}")
         if args.gaps == library:
-            missing = sorted(documented - declared[library])
+            # One representative name per uncovered object, the shortest path.
+            missing = sorted(
+                min(names, key=lambda n: (n.count("."), n))
+                for key, names in groups.items()
+                if key not in covered
+            )
             by_module = Counter(".".join(name.split(".")[:2]) for name in missing)
             print(
                 f"\n{len(missing)} documented objects of {library} are not declared by any topic:"

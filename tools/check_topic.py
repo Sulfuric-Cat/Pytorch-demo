@@ -138,7 +138,12 @@ def check(topic_id: str, run_notebook: bool = True) -> list[str]:
             print(f"  ok    notebook {entry.notebook}: {time.perf_counter() - start:.2f}s")
         except BaseException as err:
             problems.append(f"notebook raised {type(err).__name__}: {str(err)[:400]}")
-    test_file = ROOT / "tests" / topic.group / f"test_t{topic.number:02d}.py"
+    # Ecosystem tests live under tests/ecosystem/<library>/ so that the test package
+    # is never importable under the library's own name.
+    test_dir = (
+        ROOT / "tests" / (topic.group if topic.group == "core" else f"ecosystem/{topic.group}")
+    )
+    test_file = test_dir / f"test_t{topic.number:02d}.py"
     if not test_file.is_file():
         problems.append(f"missing {test_file.relative_to(ROOT)}")
     return problems

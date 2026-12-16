@@ -9,7 +9,23 @@ functions usable in tests and safe when several notebooks render at once.
 module, e.g. `viz.autograd` or `viz.training`.
 """
 
-from torch_tour.viz import autograd, compiler, distributed, nn, numerics, perf, tensors, training
+from torch_tour.viz import (
+    autograd,
+    compiler,
+    distributed,
+    eco_ao,
+    eco_interpret,
+    eco_media,
+    eco_rec,
+    eco_rl,
+    eco_tensordict,
+    eco_vision,
+    nn,
+    numerics,
+    perf,
+    tensors,
+    training,
+)
 from torch_tour.viz.common import (
     PALETTE,
     autograd_mermaid,
@@ -33,6 +49,13 @@ __all__ = [
     "compiler",
     "decision_boundary",
     "distributed",
+    "eco_ao",
+    "eco_interpret",
+    "eco_media",
+    "eco_rec",
+    "eco_rl",
+    "eco_tensordict",
+    "eco_vision",
     "heatmap_grid",
     "image_grid",
     "line_chart",

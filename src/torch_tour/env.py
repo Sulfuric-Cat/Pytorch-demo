@@ -359,6 +359,7 @@ _EXTRAS: dict[str, tuple[str, str]] = {
     "executorch": ("executorch", ""),
     "captum": ("captum", ""),
     "opacus": ("opacus", ""),
+    "sklearn": ("captum", ""),
     "onnx": ("onnx", ""),
     "onnxscript": ("onnx", ""),
     "onnxruntime": ("onnx", ""),

@@ -58,7 +58,8 @@ rec = [
     "fbgemm-gpu==1.10.0; sys_platform == 'linux'",
 ]
 executorch = ["executorch==1.6.0"]
-captum = ["captum==0.9.0"]
+# scikit-learn: the default surrogate models of Lime/KernelShap and TCAV's classifier.
+captum = ["captum==0.9.0", "scikit-learn>=1.7"]
 opacus = ["opacus==1.6.0"]
 # --- optional concerns of core topics ----------------------------------------
 onnx = ["onnx>=1.23", "onnxscript>=0.7", "onnxruntime>=1.32"]

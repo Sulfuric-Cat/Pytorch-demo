@@ -258,7 +258,7 @@ def sharding_plan(
         "facts": {
             "sharding types offered on " + compute_device: supported,
             "options considered (get_search_space)": len(plan_maker.get_search_space()),
-            "type(plan)": type(plan).__name__,
+            "isinstance(plan, ShardingPlan)": isinstance(plan, dist_types.ShardingPlan),
             "plan.plan keys (module paths)": list(plan.plan),
             "ParameterSharding of t0": type(plan.get_plan_for_module("")["t0"]).__name__,
             "sharding types chosen": sorted({o.sharding_type for o in selected}),
@@ -342,8 +342,15 @@ def planner_pipeline(
                 "proposal": ", ".join(f"{o.name}:{o.sharding_type}" for o in placed),
                 "slowest rank (ms)": round(rating * 1000, 3),
                 "memory used per rank (MiB)": [
-                    round(sum(getattr(s.storage, memory) for o in placed for s in o.shards
-                              if s.rank == r) / 1024**2)  # fmt: skip
+                    round(
+                        sum(
+                            getattr(s.storage, memory)
+                            for o in placed
+                            for s in o.shards
+                            if s.rank == r
+                        )
+                        / 1024**2
+                    )
                     for r in range(world_size)
                 ],
             }
@@ -376,14 +383,14 @@ def _model(seed: int = 0) -> Any:
     torch.manual_seed(seed)
     tables = [
         configs.EmbeddingBagConfig(
-            name=f"t{i}", embedding_dim=8, num_embeddings=40 + 20 * i, feature_names=[f"f{i}"]
+            name=f"t{i}", embedding_dim=16, num_embeddings=40 + 20 * i, feature_names=[f"f{i}"]
         )
         for i in range(4)
     ]
     return dlrm.DLRM(
         embedding_bag_collection=modules.EmbeddingBagCollection(tables=tables),
         dense_in_features=3,
-        dense_arch_layer_sizes=[8, 8],
+        dense_arch_layer_sizes=[8, 16],
         over_arch_layer_sizes=[8, 1],
     )
 
@@ -414,6 +421,14 @@ def _copy_into(state: dict[str, Any], full: dict[str, torch.Tensor]) -> None:
 
 def dmp_worker(rank: int, world_size: int, sharding_type: str, steps: int, lr: float) -> dict:
     """Runs on every rank (a top-level function, so spawn can import it)."""
+    # Library notices (deprecated DDP arguments, root-logger messages) would
+    # repeat once per rank; only this worker's own process is affected.
+    with quiet_torchrec_logs(), warnings.catch_warnings():
+        warnings.simplefilter("ignore", FutureWarning)
+        return _dmp_train(rank, world_size, sharding_type, steps, lr)
+
+
+def _dmp_train(rank: int, world_size: int, sharding_type: str, steps: int, lr: float) -> dict:
     import torch.distributed as dist
 
     model = _model()
@@ -424,10 +439,14 @@ def dmp_worker(rank: int, world_size: int, sharding_type: str, steps: int, lr: f
         fused_params={"optimizer": fbgemm_configs.EmbOptimType.EXACT_SGD, "learning_rate": lr}
     )
     constraints = {
-        f"t{i}": planner.ParameterConstraints(sharding_types=[sharding_type]) for i in range(4)
+        # min_partition=8 lets the 16 columns split into two column shards.
+        f"t{i}": planner.ParameterConstraints(sharding_types=[sharding_type], min_partition=8)
+        for i in range(4)
     }
     plan = planner.EmbeddingShardingPlanner(
-        topology=make_topology(world_size, "cpu"), constraints=constraints
+        topology=make_topology(world_size, "cpu"),
+        constraints=constraints,
+        storage_reservation=reservations.FixedPercentageStorageReservation(percentage=0.15),
     ).collective_plan(model, [sharder], dist.GroupMember.WORLD)
     dmp = model_parallel.DistributedModelParallel(
         model, device=torch.device("cpu"), plan=plan, sharders=[sharder]
@@ -446,7 +465,7 @@ def dmp_worker(rank: int, world_size: int, sharding_type: str, steps: int, lr: f
         optimizer.zero_grad()
         loss.backward()
         optimizer.step()
-        parallel.report({"step": step + 1, "loss": float(loss)})
+        parallel.report({"step": step + 1, "loss": loss.item()})
     local = {}
     for key, value in dmp.state_dict().items():
         if hasattr(value, "local_shards"):
@@ -456,7 +475,13 @@ def dmp_worker(rank: int, world_size: int, sharding_type: str, steps: int, lr: f
             ]
         else:
             local[key] = value.detach().clone()
-    sharded = type(dmp.module.sparse_arch.embedding_bag_collection).__name__
+    ebc = dmp.module.sparse_arch.embedding_bag_collection
+    # DMP swapped the EmbeddingBagCollection for its sharded counterpart.
+    sharded = (
+        f"{type(ebc).__name__} (ShardedEmbeddingBagCollection: "
+        + str(isinstance(ebc, embeddingbag.ShardedEmbeddingBagCollection))
+        + ")"
+    )
     return {
         "state": local,
         "plan": str(plan),
@@ -473,9 +498,13 @@ def single_process_reference(world_size: int, steps: int, lr: float) -> dict[str
         parts = [_batch(step, r) for r in range(world_size)]
         # The mean over all samples equals the mean of the per-rank means
         # because every rank has the same batch size.
-        loss = sum(
-            F.binary_cross_entropy_with_logits(model(x, kjt).squeeze(-1), y) for x, kjt, y in parts
-        ) / world_size
+        loss = (
+            sum(
+                F.binary_cross_entropy_with_logits(model(x, kjt).squeeze(-1), y)
+                for x, kjt, y in parts
+            )
+            / world_size
+        )
         opt.zero_grad()
         loss.backward()
         opt.step()
@@ -520,11 +549,19 @@ def dmp_training(
                 for (r0, c0), tensor in results[rank]["state"][key]:
                     merged[r0 : r0 + tensor.shape[0], c0 : c0 + tensor.shape[1]] = tensor
                     owners.setdefault(key.split(".")[-2], []).append(
-                        {"rank": rank, "rows": f"{r0}..{r0 + tensor.shape[0]}",
-                         "cols": f"{c0}..{c0 + tensor.shape[1]}"}  # fmt: skip
+                        {
+                            "rank": rank,
+                            "rows": f"{r0}..{r0 + tensor.shape[0]}",
+                            "cols": f"{c0}..{c0 + tensor.shape[1]}",
+                        }
                     )
         else:
             merged = results[0]["state"][key]
+            if "embedding_bags" in key:
+                # data_parallel: every rank holds the whole table.
+                owners[key.split(".")[-2]] = [
+                    {"rank": r, "rows": "all", "cols": "all"} for r in range(world_size)
+                ]
         errors[key] = float((merged - expected).abs().max())
     return {
         "losses": losses,
@@ -574,9 +611,9 @@ def quantized_inference(
     """Shrink the tables for serving, then shard the quantized model.
 
     quantize_inference_model swaps every EmbeddingBagCollection for a
-    quantized one backed by FBGEMM's inference kernels. With int8 each row is
-    stored as [fp16 scale | fp16 bias | dim one-byte codes], padded to a
-    multiple of 16 bytes, and value = code * scale + bias.
+    quantized one backed by FBGEMM's inference kernels. Each int8 or int4 row
+    is stored as [fp16 scale | fp16 bias | codes] padded to a multiple of 16
+    bytes, and value = code * scale + bias; fp16 rows are just halves.
 
     shard_quant_model then places the tables on `world_size` devices (here
     CPU "devices" of one process: inference sharding needs no process group).
@@ -609,59 +646,74 @@ def quantized_inference(
             with torch.no_grad():
                 quantized = quant(kjt)
             sharded, plan = inference.shard_quant_model(
-                copy.deepcopy(quant), world_size=world_size, compute_device="cpu", sharding_device="cpu"
+                copy.deepcopy(quant),
+                world_size=world_size,
+                compute_device="cpu",
+                sharding_device="cpu",
             )
-            if dtype == "int8":
-                # Sharding builds new kernels, so the weights are loaded afterwards,
-                # as a serving system would from a checkpoint. The sharded module
-                # stores scale and bias separately from the codes.
-                weights = {}
-                for i in range(3):
-                    row = quant.state_dict()[f"ebc.embedding_bags.t{i}.weight"]
-                    prefix = f"ebc.embedding_bags.t{i}.weight"
-                    weights[prefix] = row[:, 4 : 4 + dim]
-                    weights[prefix + "_qscale"] = row[:, 0:2].contiguous().view(torch.float16)
-                    weights[prefix + "_qbias"] = row[:, 2:4].contiguous().view(torch.float16)
+            # Sharding builds new kernels, so the weights are loaded afterwards,
+            # as a serving system would from a checkpoint. The quantized kernel
+            # hands out each table as (codes, scale and bias); the sharded
+            # module's state_dict names them weight, weight_qscale, weight_qbias.
+            tables = quant.ebc.tbes[0].split_embedding_weights()
+            weights = {}
+            for i, (codes, qparams) in enumerate(tables):
+                prefix = f"ebc.embedding_bags.t{i}.weight"
+                weights[prefix] = codes
+                if qparams is not None:
+                    weights[prefix + "_qscale"] = qparams[:, 0:2].contiguous().view(torch.float16)
+                    weights[prefix + "_qbias"] = qparams[:, 2:4].contiguous().view(torch.float16)
+            if dtype != "int4":
+                # The sharded int4 state_dict wraps codes in torchrec's packed
+                # UInt4Tensor, which a plain uint8 tensor cannot be copied into.
                 sharded.load_state_dict(weights, strict=False)
             # The switch is read again in forward, so the call stays inside.
             with torch.no_grad():
                 sharded_out = sharded(kjt)
     finally:
         global_settings.set_propogate_device(before)
-    packed = quant.state_dict()["ebc.embedding_bags.t0.weight"]
-    float_bytes = rows * dim * 4
+    codes, qparams = quant.ebc.tbes[0].split_embedding_weights()[0]
+    row_bytes = codes.shape[1] + (qparams.shape[1] if qparams is not None else 0)
+    align = quant.ebc.tbes[0].row_alignment
+    stored = -(-row_bytes // align) * align
     facts: dict[str, Any] = {
         "module after quantization": f"{type(quant.ebc).__module__}.{type(quant.ebc).__name__}",
-        "stored row (bytes)": packed.shape[1],
         "fp32 row (bytes)": dim * 4,
-        "size vs fp32": round(packed.numel() / float_bytes, 3),
+        "codes per row (bytes)": codes.shape[1],
+        "scale + bias per row (bytes)": qparams.shape[1] if qparams is not None else 0,
+        f"stored row, padded to {align} bytes": stored,
+        "size vs fp32": round(stored / (dim * 4), 3),
         "max |quantized - float| over outputs": round(
             float((quantized.values() - reference.values()).abs().max()), 6
         ),
     }
-    layout = None
-    if dtype == "int8":
-        # Decode one table by hand to show the row layout.
-        scale_bias = packed[:, :4].contiguous().view(torch.float16).float()
-        codes = packed[:, 4 : 4 + dim].float()
-        decoded = codes * scale_bias[:, :1] + scale_bias[:, 1:]
+    layout = {"fp16 scale": 2, "fp16 bias": 2} if qparams is not None else {}
+    layout[f"{dtype} codes"] = codes.shape[1]
+    layout["padding"] = stored - row_bytes
+    if qparams is not None:
+        # Decode one table by hand: value = code * scale + bias, per row.
+        # int4 packs two codes per byte, low nibble first.
+        if dtype == "int4":
+            values = torch.stack([codes & 0xF, codes >> 4], dim=-1).flatten(1).float()
+        else:
+            values = codes.float()
+        scale_bias = qparams[:, :4].contiguous().view(torch.float16).float()
+        decoded = values * scale_bias[:, :1] + scale_bias[:, 1:]
         weight = model.ebc.embedding_bags["t0"].weight.detach()
-        facts["row = [scale, bias, codes, padding]: max decode error"] = round(
+        facts["decode code * scale + bias: max error"] = round(
             float((decoded - weight).abs().max()), 6
         )
-        layout = {"fp16 scale": 2, "fp16 bias": 2, "int8 codes": dim,
-                  "padding": packed.shape[1] - dim - 4}  # fmt: skip
     facts.update(
         {
             "sharded module": type(sharded.ebc).__name__,
             "plan": {k: (v.sharding_type, v.ranks) for k, v in plan.plan["ebc"].items()},
             "sharded output keys (grouped by rank)": sharded_out.keys(),
             "unsharded output keys": quantized.keys(),
-            # Only the int8 layout is decoded here, so only int8 is reloaded.
+            # KeyedTensor.keys() is a method returning a list, not dict keys.
             "sharded == quantized, per key": (
-                all(torch.equal(sharded_out[k], quantized[k]) for k in quantized.keys())
-                if dtype == "int8"
-                else "weights reloaded for int8 only"
+                all(torch.equal(sharded_out[k], quantized[k]) for k in quantized.keys())  # noqa: SIM118
+                if dtype != "int4"
+                else "not compared: int4 weights were not reloaded"
             ),
             "propagate-device switch restored": global_settings.get_propogate_device() == before,
         }

@@ -168,11 +168,11 @@ IDs are stable. A topic's module is `src/torch_tour/<group>/tNN_<name>.py` and i
 | torchrl/08 | DQN and SAC from start to finish | `t08_dqn_sac` | `rl` | planned |
 | torchrl/09 | Trainers, loggers, recorders and checkpoints | `t09_trainers_logging` | `rl` | planned |
 | torchrl/10 | Multi-agent, planning and model-based tools | `t10_multiagent_planning` | `rl` | planned |
-| torchrec/01 | Sparse data structures | `t01_sparse` | `rec` (Linux) | planned |
-| torchrec/02 | Embedding modules | `t02_embeddings` | `rec` (Linux) | planned |
-| torchrec/03 | Models and training | `t03_models` | `rec` (Linux) | planned |
-| torchrec/04 | Metrics | `t04_metrics` | `rec` (Linux) | planned |
-| torchrec/05 | Sharding, distributed training and inference | `t05_distributed` | `rec` (Linux) | planned |
+| torchrec/01 | Sparse data structures | `t01_sparse` | `rec` (Linux) | done |
+| torchrec/02 | Embedding modules | `t02_embeddings` | `rec` (Linux) | done |
+| torchrec/03 | Models and training | `t03_models` | `rec` (Linux) | done |
+| torchrec/04 | Metrics | `t04_metrics` | `rec` (Linux) | done |
+| torchrec/05 | Sharding, distributed training and inference | `t05_distributed` | `rec` (Linux) | done |
 
 ---
 
@@ -419,11 +419,11 @@ Rows follow the order of the Reference API sidebar.
 | Constructors and importers | `from_dict`, `from_module`, `from_dataclass`, `from_namedtuple`, `from_pytree`, `from_struct_array`, `from_pandas`, `from_csv`, `from_json` | stable | tensordict/01, tensordict/04 | pandas is present through executorch; otherwise skipped with the reason |
 | Indexing, reshaping, arithmetic, reductions | indexing, `view`, `permute`, `apply`, `named_apply`, math ops, `group_by` | stable | tensordict/01 | |
 | TensorClass | `tensorclass`, `TensorClass`, `MetaData`, `TensorAttrs` | stable | tensordict/02 | |
-| TypedTensorDict | `TypedTensorDict` | stable | tensordict/02 | |
-| Non-tensor and unbatched data | `NonTensorData`, `NonTensorStack`, `UnbatchedTensor` | stable | tensordict/02 | |
+| TypedTensorDict | `TypedTensorDict` | experimental | tensordict/02 | The installed docstring calls it experimental |
+| Non-tensor and unbatched data | `NonTensorData`, `NonTensorStack`, `UnbatchedTensor` | stable; `UnbatchedTensor` experimental | tensordict/02 | |
 | Stacking and variable-size data | `stack`, `cat`, `lazy_stack`, `LazyStackedTensorDict`, `dense_stack_tds`, `pad`, `pad_sequence`, `PackLayout` | stable | tensordict/03 | |
 | Memory-mapped storage | `MemoryMappedTensor`, `memmap`, `load_memmap`, `save`, `load`, `from_consolidated` | stable | tensordict/04 | |
-| Other storage backends | `PersistentTensorDict` (HDF5), `from_h5`, `from_zarr`, `from_arrow`, `from_parquet`, `to_safetensors` | stable | skipped | Each needs an extra package (h5py, zarr, pyarrow, safetensors) that is not a dependency |
+| Other storage backends | `PersistentTensorDict` (HDF5), `from_h5`, `from_zarr`, `from_arrow`, `from_parquet`, `to_safetensors` | stable | tensordict/04 | Each needs an extra package (h5py, zarr, pyarrow, safetensors) that is not a dependency; the demo skips with the reason without them and has not been run here |
 | tensordict.store | `TensorDictStore` (Redis and similar) | stable | skipped | Needs a running key-value server |
 | Distributed tensordicts | `TensorDictServer`, `TensorDictPipe`, `send_tensordict`, `recv_tensordict` | stable | skipped | Built on UCX and needs the ucxx package; sharing between local processes is shown in tensordict/06 with shared memory and memmaps |
 | tensordict.nn modules | `TensorDictModule`, `TensorDictSequential`, `TensorDictModuleWrapper`, `WrapModule`, `dispatch`, `set_skip_existing` | stable | tensordict/05 | |
@@ -656,7 +656,7 @@ The docs site documents 31 objects and still says 1.0.0. Most rows come from the
 | Optimizers (from the package) | `KeyedOptimizerWrapper`, `RowWiseAdagrad`, `WarmupOptimizer`, gradient clipping | stable | torchrec/03 | |
 | Metrics (from the package) | `RecMetricModule`, NE, AUC, calibration, accuracy, NDCG and others | stable | torchrec/04 | |
 | Planner | `EmbeddingShardingPlanner`, `EmbeddingEnumerator`, `GreedyPerfPartitioner`, `ShardingPlan`, storage reservation | stable | torchrec/05 | |
-| Model Parallel | `DistributedModelParallel`, sharders, sharding types | stable | torchrec/05 | Single process on CPU; multi-GPU sharding is described, not run |
+| Model Parallel | `DistributedModelParallel`, sharders, sharding types | stable | torchrec/05 | Runs on 2 to 4 CPU processes over gloo with the four CPU sharding types; row-wise, table-row-wise and grid sharding are GPU-only and shown as a plan |
 | Inference | `quantize_inference_model`, `shard_quant_model`, quantized embedding modules | stable | torchrec/05 | |
 | Sparse ops with Triton (from the package) | `torchrec.sparse.triton_*` | not in the docs | skipped | Needs Triton and a GPU |
 

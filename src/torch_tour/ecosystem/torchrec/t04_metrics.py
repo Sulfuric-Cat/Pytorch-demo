@@ -174,7 +174,10 @@ def _stream(
 STREAM_METRICS = ("NE", "AUC", "CALIBRATION", "CTR", "ACCURACY", "MSE")
 
 
-@demo("RecMetricModule on a drifting stream: window vs lifetime")
+@demo(
+    "RecMetricModule on a drifting stream: window vs lifetime",
+    fast={"batches": 12, "drift_at": 6},
+)
 def metric_stream(
     batches: int = 40,
     batch_size: int = 100,

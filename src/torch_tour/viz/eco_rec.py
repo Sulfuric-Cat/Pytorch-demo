@@ -355,3 +355,99 @@ def window_vs_lifetime(
     for ax in axes[-1]:
         ax.set_xlabel("batch", fontsize=8)
     return fig
+
+
+# ---------------------------------------------------------------------------
+# torchrec/05
+# ---------------------------------------------------------------------------
+
+
+def sharding_grid(
+    shards: Sequence[Mapping[str, object]],
+    world_size: int,
+    memory: Sequence[float] | None = None,
+    memory_label: str = "MiB",
+) -> Figure:
+    """Which part of which table lives on which rank, plus memory per rank.
+
+    Left: one row per table, one column per rank. Inside each cell a box
+    shows the slice of the table that rank holds (its width is the share of
+    columns, its height the share of rows), colored by sharding type. Right:
+    the estimated memory each rank ends up with.
+    """
+    tables = list(dict.fromkeys(str(s["table"]) for s in shards))
+    types = list(dict.fromkeys(str(s["sharding type"]) for s in shards))
+    full: dict[str, tuple[int, int]] = {}
+    for s in shards:
+        r0, c0 = s["shard_offsets"]  # type: ignore[misc]
+        nr, nc = s["shard_sizes"]  # type: ignore[misc]
+        rows, cols = full.get(str(s["table"]), (0, 0))
+        full[str(s["table"])] = (max(rows, r0 + nr), max(cols, c0 + nc))
+    fig = new_figure(9.5 if memory is not None else 7.0, 1.4 + 0.55 * len(tables))
+    if memory is not None:
+        left, right = fig.subplots(1, 2, width_ratios=[2.2, 1])
+    else:
+        left, right = fig.subplots(), None
+    for t in range(len(tables)):
+        for r in range(world_size):
+            left.add_patch(Rectangle((r + 0.05, t + 0.05), 0.9, 0.9, facecolor="#f4f4f4",
+                                     edgecolor="white"))  # fmt: skip
+    for s in shards:
+        t, r = tables.index(str(s["table"])), int(s["rank"])  # type: ignore[arg-type]
+        rows, cols = full[str(s["table"])]
+        r0, c0 = s["shard_offsets"]  # type: ignore[misc]
+        nr, nc = s["shard_sizes"]  # type: ignore[misc]
+        color = PALETTE[types.index(str(s["sharding type"])) % len(PALETTE)]
+        x = r + 0.05 + 0.9 * c0 / cols
+        y = t + 0.05 + 0.9 * r0 / rows
+        left.add_patch(Rectangle((x, y), 0.9 * nc / cols, 0.9 * nr / rows, facecolor=color,
+                                 edgecolor="white", linewidth=1.5, alpha=0.75))  # fmt: skip
+    left.set_xlim(0, world_size)
+    left.set_ylim(len(tables), 0)
+    left.set_xticks([r + 0.5 for r in range(world_size)], [f"rank {r}" for r in range(world_size)],
+                    fontsize=8)  # fmt: skip
+    left.set_yticks([t + 0.5 for t in range(len(tables))],
+                    [f"{t} ({full[t][0]:,} x {full[t][1]})" for t in tables], fontsize=8)  # fmt: skip
+    left.tick_params(length=0)
+    for side in left.spines.values():
+        side.set_visible(False)
+    handles = [Rectangle((0, 0), 1, 1, facecolor=PALETTE[i % len(PALETTE)], alpha=0.75)
+               for i in range(len(types))]  # fmt: skip
+    left.legend(handles, types, frameon=False, fontsize=8, loc="upper center",
+                bbox_to_anchor=(0.5, -0.04 - 0.3 / max(len(tables), 1)), ncol=len(types))  # fmt: skip
+    left.set_title("table slices per rank (box = rows x columns held)", fontsize=10, loc="left")
+    if right is not None and memory is not None:
+        right.barh([f"rank {r}" for r in range(len(memory))], list(memory), color=PALETTE[0])
+        right.invert_yaxis()
+        right.set_xlabel(memory_label)
+        right.spines[["top", "right"]].set_visible(False)
+        right.set_title("estimated memory", fontsize=10)
+    return fig
+
+
+def byte_layout(segments: Mapping[str, int], title: str = "") -> Figure:
+    """One stored row as a strip of byte segments (for example scale, bias, codes, padding)."""
+    total = sum(segments.values())
+    fig = new_figure(8.0, 1.5)
+    ax = fig.subplots()
+    start, small = 0, []
+    for i, (name, size) in enumerate(segments.items()):
+        color = PALETTE[i % len(PALETTE)] if name != "padding" else "#dddddd"
+        _box(ax, start, 0, size, 1, color, alpha=0.7)
+        # Narrow segments get a number inside and their name in the caption.
+        label = f"{name}\n{size} B" if size >= total * 0.08 else str(len(small) + 1)
+        if size < total * 0.08:
+            small.append(f"{len(small) + 1} = {name} ({size} B)")
+        ax.text(start + size / 2, 0.5, label, ha="center", va="center", fontsize=8, color=_TEXT)
+        start += size
+    ax.set_xlim(0, total)
+    ax.set_ylim(0, 1)
+    if small:
+        ax.set_xlabel(",  ".join(small), fontsize=8, color=_TEXT)
+    ax.set_yticks([])
+    ax.set_xticks([0, total], ["byte 0", f"byte {total}"], fontsize=8)
+    for side in ax.spines.values():
+        side.set_visible(False)
+    if title:
+        ax.set_title(title, fontsize=10, loc="left")
+    return fig

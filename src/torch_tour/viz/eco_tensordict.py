@@ -308,7 +308,7 @@ def resume_strip(
     """
     names = list(rows)
     longest = max((len(v) for v in rows.values()), default=1)
-    fig = new_figure(max(5.0, 0.42 * longest + 2.2), 0.55 * len(names) + 1.0)
+    fig = new_figure(min(12.0, max(5.0, 0.42 * longest + 2.2)), 0.55 * len(names) + 1.0)
     ax = fig.subplots()
     for r, name in enumerate(names):
         y = len(names) - 1 - r

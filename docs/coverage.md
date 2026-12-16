@@ -106,12 +106,12 @@ IDs are stable. A topic's module is `src/torch_tour/<group>/tNN_<name>.py` and i
 
 | ID | Title | Module | Needs | Status |
 |---|---|---|---|---|
-| tensordict/01 | TensorDict basics: batch size, keys, indexing | `t01_basics` | `tensordict` | planned |
-| tensordict/02 | tensorclass, TypedTensorDict and non-tensor data | `t02_tensorclass` | `tensordict` | planned |
-| tensordict/03 | Stacking, lazy stacks and variable-size data | `t03_stacking` | `tensordict` | planned |
-| tensordict/04 | Memory-mapped storage and import/export | `t04_storage` | `tensordict` | planned |
-| tensordict/05 | tensordict.nn modules and distributions | `t05_nn` | `tensordict` | planned |
-| tensordict/06 | Functional calls, vmap, compile and sharing between processes | `t06_interop` | `tensordict` | planned |
+| tensordict/01 | TensorDict basics: batch size, keys, indexing | `t01_basics` | `tensordict` | done |
+| tensordict/02 | tensorclass, TypedTensorDict and non-tensor data | `t02_tensorclass` | `tensordict` | done |
+| tensordict/03 | Stacking, lazy stacks and variable-size data | `t03_stacking` | `tensordict` | done |
+| tensordict/04 | Memory-mapped storage and import/export | `t04_storage` | `tensordict` | done |
+| tensordict/05 | tensordict.nn modules and distributions | `t05_nn` | `tensordict` | done |
+| tensordict/06 | Functional calls, vmap, compile and sharing between processes | `t06_interop` | `tensordict` | done |
 | torchvision/01 | Transforms v2: geometry and color | `t01_transforms` | `vision` | planned |
 | torchvision/02 | Augmentation policies, CutMix and MixUp, custom transforms | `t02_augment` | `vision` | planned |
 | torchvision/03 | TVTensors: boxes, masks, keypoints and video | `t03_tv_tensors` | `vision` | planned |

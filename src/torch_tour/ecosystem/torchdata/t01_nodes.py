@@ -297,6 +297,26 @@ def parallel_threads(
     }
 
 
+def _stop_process_workers(node: Any) -> None:
+    """Shut down a process-mode ParallelMapper's workers now.
+
+    torchdata 0.11 has no public shutdown: its iterator stops the workers only
+    in a finalizer, which joins them with a short timeout but never terminates
+    one that is still waiting. A pipeline kept alive (say, by a notebook cell)
+    therefore keeps its worker processes, and they can outlive the notebook.
+    This reaches the iterator through private attributes, so it is guarded.
+    """
+    inner = getattr(getattr(node, "_it", None), "_it", None)
+    if inner is None or not hasattr(inner, "_shutdown"):
+        return
+    inner._shutdown()
+    for worker in getattr(inner, "_workers", []):
+        # Thread workers have no terminate(); process workers may still be alive.
+        if hasattr(worker, "terminate") and worker.is_alive():
+            worker.terminate()
+            worker.join(timeout=5)
+
+
 @demo("ParallelMapper with processes", slow=True, fast={"workers": 1, "items": 4})
 def parallel_processes(workers: int = 2, items: int = 8, delay: float = 0.05) -> dict[str, Any]:
     """Processes sidestep the GIL for pure-Python work, at the price of start-up and pickling.
@@ -315,7 +335,10 @@ def parallel_processes(workers: int = 2, items: int = 8, delay: float = 0.05) ->
         # Explicit "spawn": the same behaviour on every OS (fork is Linux only).
         multiprocessing_context="spawn",
     )
-    events = list(tn.Loader(node))
+    try:
+        events = list(tn.Loader(node))
+    finally:
+        _stop_process_workers(node)
     return {
         "order received": [e["item"] for e in events],
         "processes used": len({e["worker"] for e in events}),

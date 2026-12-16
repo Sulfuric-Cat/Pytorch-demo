@@ -88,3 +88,19 @@ def test_process_mode_objects_pickle():
         functools.partial(topic.timed_work, delay=0.0, t0=0.0),
     ):
         assert pickle.loads(pickle.dumps(obj)) is not None
+
+
+def test_process_workers_do_not_outlive_the_demo():
+    psutil = pytest.importorskip("psutil")
+
+    def workers() -> list[int]:
+        # The resource tracker is multiprocessing's own helper, not a demo worker.
+        return [
+            p.pid
+            for p in psutil.Process().children(recursive=True)
+            if "resource_tracker" not in " ".join(p.cmdline())
+        ]
+
+    before = set(workers())
+    topic.parallel_processes(workers=1, items=4)
+    assert set(workers()) - before == set()

@@ -127,13 +127,19 @@ def _(Unavailable, gui, mo, topic, viz):
                         label="model",
                         logx=True,
                         title="ImageNet top-1 accuracy against compute (from the metadata)",
+                        pareto=True,
                     )
                 ),
                 gui.table(_t, page_size=10),
             ]
         )
     )
-    gui.demo(topic.metadata_table, _out)
+    gui.demo(
+        topic.metadata_table,
+        _out,
+        note="Orange: models that no other model beats on both accuracy and compute (the Pareto "
+        "front); only those are labelled. The table lists all 80.",
+    )
 
 
 @app.cell

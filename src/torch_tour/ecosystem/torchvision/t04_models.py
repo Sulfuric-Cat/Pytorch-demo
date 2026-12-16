@@ -206,7 +206,7 @@ def _build(name: str) -> torch.nn.Module:
 @demo(
     "One model per family: parameters and speed",
     slow=True,
-    fast={"families": ("mobilenet_v3_small", "resnet18"), "size": 64, "repeats": 1},
+    fast={"families": ("mobilenet_v3_small",), "size": 32, "repeats": 1},
 )
 def family_speed(
     families: tuple[str, ...] = tuple(family_table()), size: int = 128, repeats: int = 3

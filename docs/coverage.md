@@ -112,16 +112,16 @@ IDs are stable. A topic's module is `src/torch_tour/<group>/tNN_<name>.py` and i
 | tensordict/04 | Memory-mapped storage and import/export | `t04_storage` | `tensordict` | done |
 | tensordict/05 | tensordict.nn modules and distributions | `t05_nn` | `tensordict` | done |
 | tensordict/06 | Functional calls, vmap, compile and sharing between processes | `t06_interop` | `tensordict` | done |
-| torchvision/01 | Transforms v2: geometry and color | `t01_transforms` | `vision` | planned |
-| torchvision/02 | Augmentation policies, CutMix and MixUp, custom transforms | `t02_augment` | `vision` | planned |
-| torchvision/03 | TVTensors: boxes, masks, keypoints and video | `t03_tv_tensors` | `vision` | planned |
-| torchvision/04 | Classification models and the weights API | `t04_models` | `vision`; download toggle | planned |
-| torchvision/05 | Detection, segmentation and keypoint models | `t05_detection_segmentation` | `vision`; download toggle | planned |
-| torchvision/06 | Video and optical-flow models | `t06_video_flow` | `vision`; download toggle | planned |
-| torchvision/07 | Operators: NMS, RoI, boxes, losses and layers | `t07_ops` | `vision` | planned |
-| torchvision/08 | Drawing and grid utilities | `t08_utils` | `vision` | planned |
-| torchvision/09 | Datasets | `t09_datasets` | `vision`; download toggle | planned |
-| torchvision/10 | Feature extraction | `t10_feature_extraction` | `vision` | planned |
+| torchvision/01 | Transforms v2: geometry and color | `t01_transforms` | `vision` | done |
+| torchvision/02 | Augmentation policies, CutMix and MixUp, custom transforms | `t02_augment` | `vision` | done |
+| torchvision/03 | TVTensors: boxes, masks, keypoints and video | `t03_tv_tensors` | `vision` | done |
+| torchvision/04 | Classification models and the weights API | `t04_models` | `vision`; download toggle | done |
+| torchvision/05 | Detection, segmentation and keypoint models | `t05_detection_segmentation` | `vision`; download toggle | done |
+| torchvision/06 | Video and optical-flow models | `t06_video_flow` | `vision`; download toggle | done |
+| torchvision/07 | Operators: NMS, RoI, boxes, losses and layers | `t07_ops` | `vision` | done |
+| torchvision/08 | Drawing and grid utilities | `t08_utils` | `vision` | done |
+| torchvision/09 | Datasets | `t09_datasets` | `vision`; download toggle | done |
+| torchvision/10 | Feature extraction | `t10_feature_extraction` | `vision` | done |
 | torchcodec/01 | Video decoding | `t01_video_decoding` | `codec`, FFmpeg | planned |
 | torchcodec/02 | Audio decoding and encoding | `t02_audio` | `codec`, FFmpeg | planned |
 | torchcodec/03 | Video encoding, clip samplers and decoder transforms | `t03_encoding_samplers` | `codec`, FFmpeg | planned |

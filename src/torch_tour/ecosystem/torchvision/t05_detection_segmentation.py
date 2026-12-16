@@ -313,10 +313,14 @@ def pretrained_detection(download: bool = False, threshold: float = 0.2) -> dict
         pred = net([weights.transforms()(image)])[0]
     keep = pred["scores"] >= threshold
     names = [weights.meta["categories"][int(i)] for i in pred["labels"][keep]]
+    # draw_bounding_boxes warns when given no box, so only draw when there are some.
+    drawn = (
+        utils.draw_bounding_boxes(image, pred["boxes"][keep], labels=names, colors="white", width=2)
+        if keep.any()
+        else image
+    )
     return {
-        "drawn": utils.draw_bounding_boxes(
-            image, pred["boxes"][keep], labels=names, colors="white", width=2
-        ),
+        "drawn": drawn,
         "detections above threshold": [
             {"category": n, "score": round(float(s), 3)}
             for n, s in zip(names, pred["scores"][keep], strict=True)

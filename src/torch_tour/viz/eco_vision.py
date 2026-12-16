@@ -196,15 +196,35 @@ def scatter_labeled(
     logx: bool = False,
     logy: bool = False,
     title: str = "",
+    pareto: bool = False,
 ) -> Figure:
-    """A labelled scatter of table rows, e.g. parameters against latency per model."""
+    """A labelled scatter of table rows, e.g. parameters against latency per model.
+
+    With many points the labels collide; `pareto=True` labels (and highlights)
+    only the points no other point beats on both axes (smaller x and larger y),
+    which are the interesting trade-offs.
+    """
     fig = new_figure(6.4, 4.2)
     ax = fig.subplots()
     xs = [float(p[x]) for p in points]
     ys = [float(p[y]) for p in points]
-    ax.scatter(xs, ys, color=PALETTE[0], s=22)
-    for p, xv, yv in zip(points, xs, ys, strict=True):
-        ax.annotate(str(p[label]), (xv, yv), fontsize=7, xytext=(3, 3), textcoords="offset points")
+    front = [
+        not any(
+            xo <= xv and yo >= yv and (xo, yo) != (xv, yv) for xo, yo in zip(xs, ys, strict=True)
+        )
+        for xv, yv in zip(xs, ys, strict=True)
+    ]
+    labelled = front if pareto else [True] * len(points)
+    colors = [PALETTE[1] if (pareto and f) else PALETTE[0] for f in front]
+    ax.scatter(xs, ys, color=colors, s=22)
+    for p, xv, yv, show in zip(points, xs, ys, labelled, strict=True):
+        if show:
+            ax.annotate(
+                str(p[label]), (xv, yv), fontsize=7, xytext=(3, 3), textcoords="offset points"
+            )
+    if pareto:
+        order = sorted((xv, yv) for xv, yv, f in zip(xs, ys, front, strict=True) if f)
+        ax.plot([o[0] for o in order], [o[1] for o in order], color=PALETTE[1], linewidth=1)
     if logx:
         ax.set_xscale("log")
     if logy:

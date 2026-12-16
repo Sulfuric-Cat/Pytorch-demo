@@ -122,24 +122,24 @@ IDs are stable. A topic's module is `src/torch_tour/<group>/tNN_<name>.py` and i
 | torchvision/08 | Drawing and grid utilities | `t08_utils` | `vision` | done |
 | torchvision/09 | Datasets | `t09_datasets` | `vision`; download toggle | done |
 | torchvision/10 | Feature extraction | `t10_feature_extraction` | `vision` | done |
-| torchcodec/01 | Video decoding | `t01_video_decoding` | `codec`, FFmpeg | planned |
-| torchcodec/02 | Audio decoding and encoding | `t02_audio` | `codec`, FFmpeg | planned |
-| torchcodec/03 | Video encoding, clip samplers and decoder transforms | `t03_encoding_samplers` | `codec`, FFmpeg | planned |
-| torchcodec/04 | Image decoding and encoding | `t04_images` | `codec` | planned |
-| torchcodec/05 | Demuxing and packet-level decoding | `t05_demuxing` | `codec`, FFmpeg | planned |
-| torchaudio/01 | Waveforms, I/O bridge and resampling | `t01_waveforms` | `audio` (`codec` for load/save) | planned |
-| torchaudio/02 | Spectral features | `t02_features` | `audio` | planned |
-| torchaudio/03 | Filters, effects and augmentation | `t03_filters_effects` | `audio` | planned |
-| torchaudio/04 | Models, losses and alignment | `t04_models` | `audio` | planned |
-| torchaudio/05 | Multi-channel processing and metrics | `t05_multichannel` | `audio` | planned |
-| torchaudio/06 | Pipelines and datasets | `t06_pipelines_datasets` | `audio`; download toggle | planned |
+| torchcodec/01 | Video decoding | `t01_video_decoding` | `codec`, FFmpeg | done |
+| torchcodec/02 | Audio decoding and encoding | `t02_audio` | `codec`, FFmpeg | done |
+| torchcodec/03 | Video encoding, clip samplers and decoder transforms | `t03_encoding_samplers` | `codec`, FFmpeg | done |
+| torchcodec/04 | Image decoding and encoding | `t04_images` | `codec` | done |
+| torchcodec/05 | Demuxing and packet-level decoding | `t05_demuxing` | `codec`, FFmpeg | done |
+| torchaudio/01 | Waveforms, I/O bridge and resampling | `t01_waveforms` | `audio` (`codec` for load/save) | done |
+| torchaudio/02 | Spectral features | `t02_features` | `audio` | done |
+| torchaudio/03 | Filters, effects and augmentation | `t03_filters_effects` | `audio` | done |
+| torchaudio/04 | Models, losses and alignment | `t04_models` | `audio` | done |
+| torchaudio/05 | Multi-channel processing and metrics | `t05_multichannel` | `audio` | done |
+| torchaudio/06 | Pipelines and datasets | `t06_pipelines_datasets` | `audio`; download toggle | done |
 | torchdata/01 | torchdata.nodes | `t01_nodes` | `data` | done |
 | torchdata/02 | StatefulDataLoader | `t02_stateful_dataloader` | `data` | done |
 | torchao/01 | Post-training quantization with `quantize_` | `t01_quantize` | `ao` | planned |
 | torchao/02 | Quantization-aware training | `t02_qat` | `ao` | planned |
 | torchao/03 | Sparsity | `t03_sparsity` | `ao` | planned |
 | torchao/04 | PT2E graph quantization | `t04_pt2e` | `ao` | planned |
-| torchao/05 | Float8 training | `t05_float8` | `ao`; recent CUDA GPU to train | planned |
+| torchao/05 | Float8 training | `t05_float8` | `ao`; recent CUDA GPU for the speed-up | planned |
 | torchao/06 | Prototype features | `t06_prototype` | `ao` | planned |
 | executorch/01 | Export, edge dialect and the `.pte` file | `t01_export` | `executorch` | planned |
 | executorch/02 | Backends and delegation | `t02_backends` | `executorch` | planned |
@@ -158,16 +158,16 @@ IDs are stable. A topic's module is `src/torch_tour/<group>/tNN_<name>.py` and i
 | opacus/03 | Privacy accounting and schedulers | `t03_accounting` | `opacus` | done |
 | opacus/04 | Validation, DP layers and memory | `t04_validation_layers` | `opacus` | done |
 | opacus/05 | Fast gradient clipping and distributed DP | `t05_fast_clipping` | `opacus` | done |
-| torchrl/01 | Specs and environments | `t01_envs_specs` | `rl` | planned |
-| torchrl/02 | Transforms and batched environments | `t02_transforms` | `rl` | planned |
-| torchrl/03 | Modules: actors, values, distributions, exploration | `t03_modules` | `rl` | planned |
-| torchrl/04 | Collectors | `t04_collectors` | `rl` | planned |
-| torchrl/05 | Replay buffers | `t05_replay_buffers` | `rl` | planned |
-| torchrl/06 | Objectives and value estimators | `t06_objectives` | `rl` | planned |
-| torchrl/07 | PPO from start to finish | `t07_ppo` | `rl` | planned |
-| torchrl/08 | DQN and SAC from start to finish | `t08_dqn_sac` | `rl` | planned |
-| torchrl/09 | Trainers, loggers, recorders and checkpoints | `t09_trainers_logging` | `rl` | planned |
-| torchrl/10 | Multi-agent, planning and model-based tools | `t10_multiagent_planning` | `rl` | planned |
+| torchrl/01 | Specs and environments | `t01_envs_specs` | `rl` | done |
+| torchrl/02 | Transforms and batched environments | `t02_transforms` | `rl` | done |
+| torchrl/03 | Modules: actors, values, distributions, exploration | `t03_modules` | `rl` | done |
+| torchrl/04 | Collectors | `t04_collectors` | `rl` | done |
+| torchrl/05 | Replay buffers | `t05_replay_buffers` | `rl` | done |
+| torchrl/06 | Objectives and value estimators | `t06_objectives` | `rl` | done |
+| torchrl/07 | PPO from start to finish | `t07_ppo` | `rl` | done |
+| torchrl/08 | DQN and SAC from start to finish | `t08_dqn_sac` | `rl` | done |
+| torchrl/09 | Trainers, loggers, recorders and checkpoints | `t09_trainers_logging` | `rl` | done |
+| torchrl/10 | Multi-agent, planning and model-based tools | `t10_multiagent_planning` | `rl` | done |
 | torchrec/01 | Sparse data structures | `t01_sparse` | `rec` (Linux) | done |
 | torchrec/02 | Embedding modules | `t02_embeddings` | `rec` (Linux) | done |
 | torchrec/03 | Models and training | `t03_models` | `rec` (Linux) | done |
@@ -533,7 +533,7 @@ The stable docs are for 0.17; rows marked "from the package" were checked agains
 | torchao.quantization.qat › older quantizer classes | `Int8DynActInt4WeightQATQuantizer`, `Int4WeightOnlyQATQuantizer`, `ComposableQATQuantizer`, `*QuantizationAwareTrainingConfig` | legacy | excluded | Replaced by `QATConfig` |
 | torchao.sparsity | `sparsify_`, `WandaSparsifier`, `PerChannelNormObserver`, `apply_fake_sparsity`, `semi_sparse_weight` | stable | torchao/03 | Semi-structured speedup needs CUDA |
 | PT2E Quantization | `torchao.quantization.pt2e`: `prepare_pt2e`, `prepare_qat_pt2e`, `convert_pt2e`, `Quantizer`, observers, fake quantizers | stable | torchao/04 | Replacement for `torch.ao.quantization` graph mode |
-| torchao.float8 | `convert_to_float8_training`, `Float8LinearConfig`, `Float8LinearRecipeName`, `CastConfig`, `ScalingType` | stable | torchao/05 | Conversion and configs run on CPU; training needs a GPU with FP8 support |
+| torchao.float8 | `convert_to_float8_training`, `Float8LinearConfig`, `Float8LinearRecipeName`, `CastConfig`, `ScalingType` | stable | torchao/05 | Conversion, configs and training run on CPU through an emulated scaled matmul (slower than float32); the speed-up needs a GPU with compute capability 8.9 or newer |
 | torchao.prototype | `mx_formats` (MX, NVFP4), `quant_logger`, `attention`, `quantization` (UIntx) | prototype | torchao/06 | Labeled prototype; hardware-specific parts skipped |
 | torchao.prototype (from the package) | `autoround`, `awq`, `gptq`, `smoothquant`, `spinquant`, `hqq`, `parq`, `moe_training`, `blockwise_fp8_*` | prototype | skipped | Research code without API docs; most need an LLM and a GPU |
 | torchao.optim (from the package) | low-bit and CPU-offload optimizers | not in the docs | skipped | Undocumented in the API reference |

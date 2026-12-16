@@ -421,7 +421,9 @@ def speed_pitch_stretch(factor: float = 1.25, n_steps: int = 12, seed: int = 0) 
             "phase_vocoder == TimeStretch": bool(
                 torch.allclose(by_vocoder, stretched_spec, atol=1e-4)
             ),
-            "spectrogram frames before / after stretch": f"{spec.shape[-1]} / {stretched_spec.shape[-1]}",
+            "spectrogram frames before / after stretch": (
+                f"{spec.shape[-1]} / {stretched_spec.shape[-1]}"
+            ),
             "SpeedPerturbation lengths over 6 calls": lengths,
         },
     }

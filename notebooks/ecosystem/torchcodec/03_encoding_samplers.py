@@ -81,11 +81,20 @@ def _(Unavailable, crf_button, crf_codec, gui, mo, topic, viz):
 
 
 @app.cell
-def _(Unavailable, gui, mo, topic):
-    _e = gui.run(topic.encoder_options)
+def _(gui):
+    eo_button = gui.run_button("Encode with every option")
+    eo_button
+    return (eo_button,)
+
+
+@app.cell
+def _(Unavailable, eo_button, gui, mo, topic):
+    _e = gui.run(topic.encoder_options) if eo_button.value else None
     gui.demo(
         topic.encoder_options,
-        _e
+        mo.md("*Press the button: eleven encodes of a 48-frame clip.*")
+        if _e is None
+        else _e
         if isinstance(_e, Unavailable)
         else mo.vstack([gui.table(_e["rows"]), gui.facts(_e["destinations"])]),
         note="Same clip throughout. rgb24 through libx264rgb is the only truly lossless row (PSNR inf).",
@@ -93,19 +102,26 @@ def _(Unavailable, gui, mo, topic):
 
 
 @app.cell
-def _(mo):
+def _(gui, mo):
     ms_chunks = mo.ui.slider(1, 8, value=4, label="chunks", show_value=True)
     ms_frames = mo.ui.slider(1, 24, value=12, label="frames per chunk", show_value=True)
-    mo.hstack([ms_chunks, ms_frames], justify="start", gap=2)
-    return ms_chunks, ms_frames
+    ms_button = gui.run_button("Encode")
+    mo.hstack([ms_chunks, ms_frames, ms_button], justify="start", gap=2)
+    return ms_button, ms_chunks, ms_frames
 
 
 @app.cell
-def _(Unavailable, gui, mo, ms_chunks, ms_frames, topic):
-    _m = gui.run(topic.multi_stream, chunks=ms_chunks.value, frames_per_chunk=ms_frames.value)
+def _(Unavailable, gui, mo, ms_button, ms_chunks, ms_frames, topic):
+    _m = (
+        gui.run(topic.multi_stream, chunks=ms_chunks.value, frames_per_chunk=ms_frames.value)
+        if ms_button.value
+        else None
+    )
     gui.demo(
         topic.multi_stream,
-        _m
+        mo.md("*Press Encode to write the file.*")
+        if _m is None
+        else _m
         if isinstance(_m, Unavailable)
         else mo.vstack([gui.table(_m["streams"]), gui.facts(_m["facts"])]),
     )

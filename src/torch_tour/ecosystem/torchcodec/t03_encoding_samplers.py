@@ -155,8 +155,8 @@ def crf_sweep(codec: str = "libx264", crfs: str = "0,10,18,23,28,35,42,51") -> d
     }
 
 
-@demo("Pixel formats, presets and containers", requires=("ffmpeg",))
-def encoder_options() -> dict[str, Any]:
+@demo("Pixel formats, presets and containers", slow=True, requires=("ffmpeg",), fast={"frames": 8})
+def encoder_options(frames: int = 48) -> dict[str, Any]:
     """The other knobs of VideoEncoder and the three ways to write the result.
 
     `pixel_format` sets how color is stored (yuv420p is what every player
@@ -164,7 +164,7 @@ def encoder_options() -> dict[str, Any]:
     and `extra_options` passes any FFmpeg codec option, here the keyframe
     interval "g". The container comes from the file extension or `format`.
     """
-    video = textured_video()
+    video = textured_video(frames=frames)
     rows = []
     for label, codec, pixel_format in (
         ("x264 yuv420p", "libx264", "yuv420p"),
@@ -222,7 +222,12 @@ def encoder_options() -> dict[str, Any]:
     return {"rows": rows, "destinations": sizes, "raw bytes": video.numel()}
 
 
-@demo("Multi-stream Encoder: video and audio, written incrementally", requires=("ffmpeg",))
+@demo(
+    "Multi-stream Encoder: video and audio, written incrementally",
+    slow=True,
+    requires=("ffmpeg",),
+    fast={"chunks": 2, "frames_per_chunk": 6},
+)
 def multi_stream(chunks: int = 4, frames_per_chunk: int = 12) -> dict[str, Any]:
     """The Encoder adds streams first, then takes frames and samples in pieces.
 

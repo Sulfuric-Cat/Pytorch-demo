@@ -126,7 +126,7 @@ def _(gui, mo, shown, sl_len, sl_num, topic, viz):
                                 "sampled: episode": r["flat sample: episode"],
                                 "sampled: step": r["flat sample: step in episode"],
                             },
-                            title="four episodes of lengths 6, 9, 4 and 11, and a flat slice sample",
+                            title="episodes of lengths 6, 9, 4 and 11, and a flat slice sample",
                         )
                     ),
                     gui.facts({k: v for k, v in r.items() if k not in ("stored episode ids",)}),

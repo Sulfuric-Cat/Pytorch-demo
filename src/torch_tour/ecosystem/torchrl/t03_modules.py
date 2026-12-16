@@ -468,7 +468,9 @@ def recurrent_policy(steps: int = 15, max_steps: int = 6, seed: int = 0) -> dict
         "LSTMModule in_keys": _keys(lstm)[0],
         "LSTMModule out_keys": _keys(lstm)[1],
         "GRUModule in_keys": _keys(gru)[0],
-        "primer adds to the env": [k for k in env.observation_spec.keys(True, True) if "recurrent" in k],
+        "primer adds to the env": [
+            k for k in env.observation_spec.keys(True, True) if "recurrent" in k
+        ],
         "recurrent mode == step by step": bool(
             torch.allclose(replay["features"], data["features"], atol=1e-5)
         ),

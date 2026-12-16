@@ -25,7 +25,7 @@ def test_lower_crf_is_larger_and_better_and_444_beats_420():
 
 
 def test_rgb_is_exactly_lossless_and_presets_trade_size():
-    rows = {r["setting"]: r for r in topic.encoder_options()["rows"]}
+    rows = {r["setting"]: r for r in topic.encoder_options(frames=16)["rows"]}
     rgb = rows.get("x264rgb rgb24, crf 0")
     if rgb is not None:
         assert rgb["PSNR (dB)"] == math.inf

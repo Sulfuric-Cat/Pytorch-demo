@@ -11,7 +11,6 @@ between processes and come from sources that are not files.
 
 Docs: https://meta-pytorch.org/torchcodec/stable/api_ref_decoders.html
       https://meta-pytorch.org/torchcodec/stable/generated/torchcodec.decoders.Demuxer.html
-      https://meta-pytorch.org/torchcodec/stable/generated/torchcodec.decoders.VideoPacketDecoder.html
       https://meta-pytorch.org/torchcodec/stable/generated/torchcodec.decoders.FrameIndex.html
 """
 
@@ -350,7 +349,8 @@ def exact_seek(target: float = 1.3, frames: int = 48, keyframe_every: int = 12) 
             "num_frames_from_content": index.num_frames_from_content,
             "len(index)": len(index),
             "begin / end (s)": (
-                f"{index.begin_stream_seconds_from_content} / {index.end_stream_seconds_from_content}"
+                f"{index.begin_stream_seconds_from_content} / "
+                f"{index.end_stream_seconds_from_content}"
             ),
             "average_fps_from_content": index.average_fps_from_content,
             "key_frame_indices": index.key_frame_indices.tolist(),

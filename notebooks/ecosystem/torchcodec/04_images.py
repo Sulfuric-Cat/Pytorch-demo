@@ -76,9 +76,18 @@ def _(Unavailable, gui, mo, topic, viz):
 
 
 @app.cell
-def _(Unavailable, gui, mo, topic, torch, viz):
-    _q = gui.run(topic.quality_curves)
-    if isinstance(_q, Unavailable):
+def _(gui):
+    qc_button = gui.run_button("Encode at every quality")
+    qc_button
+    return (qc_button,)
+
+
+@app.cell
+def _(Unavailable, gui, mo, qc_button, topic, torch, viz):
+    _q = gui.run(topic.quality_curves) if qc_button.value else None
+    if _q is None:
+        _out = mo.md("*Press the button: ten JPEG and ten PNG encodes.*")
+    elif isinstance(_q, Unavailable):
         _out = _q
     else:
         _j = _q["jpeg"]

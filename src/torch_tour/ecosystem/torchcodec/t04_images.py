@@ -259,7 +259,7 @@ def _exif_jpeg() -> bytes:
     return buffer.getvalue()
 
 
-@demo("JPEG quality and PNG compression level")
+@demo("JPEG quality and PNG compression level", slow=True, fast={"qualities": "5,50,95"})
 def quality_curves(qualities: str = "1,5,10,20,30,50,70,85,95,100") -> dict[str, Any]:
     """JPEG trades size for error; PNG is lossless at every level and trades size for time.
 

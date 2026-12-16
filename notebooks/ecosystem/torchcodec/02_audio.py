@@ -24,20 +24,23 @@ def _(gui, topic):
 
 
 @app.cell
-def _(mo):
+def _(gui, mo):
+    fmt_button = gui.run_button("Encode in every format")
     fmt_rate = mo.ui.dropdown(
         {"8000 Hz": 8000, "16000 Hz": 16000, "44100 Hz": 44100, "48000 Hz": 48000},
         value="16000 Hz",
         label="input sample rate",
     )
-    fmt_rate
-    return (fmt_rate,)
+    mo.hstack([fmt_rate, fmt_button], justify="start", gap=2)
+    return fmt_button, fmt_rate
 
 
 @app.cell
-def _(Unavailable, fmt_rate, gui, mo, topic, viz):
-    _f = gui.run(topic.formats, sample_rate=fmt_rate.value)
-    if isinstance(_f, Unavailable):
+def _(Unavailable, fmt_button, fmt_rate, gui, mo, topic, viz):
+    _f = gui.run(topic.formats, sample_rate=fmt_rate.value) if fmt_button.value else None
+    if _f is None:
+        _out = mo.md("*Press the button: encoding nine formats takes a few seconds.*")
+    elif isinstance(_f, Unavailable):
         _out = _f
     else:
         _ok = [r for r in _f["rows"] if "bytes" in r]
@@ -89,16 +92,19 @@ def _(Unavailable, fmt_rate, gui, mo, topic, viz):
 
 
 @app.cell
-def _(mo):
+def _(gui, mo):
     br_format = mo.ui.dropdown(["mp3", "ogg", "opus", "adts"], value="mp3", label="format")
-    br_format
-    return (br_format,)
+    br_button = gui.run_button("Encode at every bit rate")
+    mo.hstack([br_format, br_button], justify="start", gap=2)
+    return br_button, br_format
 
 
 @app.cell
-def _(Unavailable, br_format, gui, mo, topic, viz):
-    _b = gui.run(topic.bit_rates, fmt=br_format.value)
-    if isinstance(_b, Unavailable):
+def _(Unavailable, br_button, br_format, gui, mo, topic, viz):
+    _b = gui.run(topic.bit_rates, fmt=br_format.value) if br_button.value else None
+    if _b is None:
+        _out = mo.md("*Press the button: eight encodes and decodes.*")
+    elif isinstance(_b, Unavailable):
         _out = _b
     else:
         _ok = [r for r in _b["rows"] if "bytes" in r]

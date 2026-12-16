@@ -130,6 +130,7 @@ def spectrogram_db(wave: torch.Tensor, n_fft: int = 512, hop: int = 128) -> torc
 
 @demo(
     "Every format: size, delay and round-trip error",
+    slow=True,
     requires=("ffmpeg",),
     fast={"seconds": 0.5},
 )
@@ -175,7 +176,7 @@ def formats(seconds: float = 2.0, sample_rate: int = 16000) -> dict[str, Any]:
     return {"rows": rows, "encoded": encoded, "signal": signal, "sample_rate": sample_rate}
 
 
-@demo("Bit rate against size and fidelity", requires=("ffmpeg",), fast={"seconds": 0.5})
+@demo("Bit rate against size and fidelity", slow=True, requires=("ffmpeg",), fast={"seconds": 0.5})
 def bit_rates(fmt: str = "mp3", sample_rate: int = 16000, seconds: float = 2.0) -> dict[str, Any]:
     """Sweep `bit_rate` for one lossy format and measure size and SNR.
 

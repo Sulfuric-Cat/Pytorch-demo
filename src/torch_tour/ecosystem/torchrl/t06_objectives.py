@@ -23,6 +23,7 @@ import torch
 from torch import nn
 
 from torch_tour.ecosystem.torchrl.t01_envs_specs import make_point_mass
+from torch_tour.ecosystem.torchrl.t07_ppo import one_thread
 from torch_tour.env import optional_import
 from torch_tour.registry import Api, Topic, demo
 
@@ -111,7 +112,9 @@ def _gaussian_actor() -> Any:
 
 def _deterministic_actor() -> Any:
     return td_modules.Actor(
-        nn.Sequential(rl_modules.MLP(in_features=_OBS, out_features=_ACT, num_cells=[32]), nn.Tanh()),
+        nn.Sequential(
+            rl_modules.MLP(in_features=_OBS, out_features=_ACT, num_cells=[32]), nn.Tanh()
+        ),
         in_keys=["observation"],
         spec=_continuous_spec(),
     )
@@ -167,11 +170,13 @@ def _discrete_actor() -> Any:
     )
 
 
-def _action_values() -> Any:
+def _action_values(key: str = "action_value") -> Any:
+    """One value per discrete action. DiscreteSACLoss reads "action_value",
+    DiscreteIQLLoss "state_action_value": the default keys differ per loss."""
     return rl_modules.ValueOperator(
         rl_modules.MLP(in_features=_OBS, out_features=_N, num_cells=[32]),
         in_keys=["observation"],
-        out_keys=["action_value"],
+        out_keys=[key],
     )
 
 
@@ -228,27 +233,91 @@ def _builders() -> dict[str, tuple[str, Callable[[], tuple[Any, Any]]]]:
 
     cont, disc = _continuous_spec, _discrete_spec
     return {
-        "DQNLoss": ("value-based", lambda: (O.DQNLoss(_qvalue_actor(), action_space=disc()), fake_batch(discrete=True))),
-        "DiscreteCQLLoss": ("offline", lambda: (O.DiscreteCQLLoss(_qvalue_actor(), action_space=disc()), fake_batch(discrete=True))),
+        "DQNLoss": (
+            "value-based",
+            lambda: (O.DQNLoss(_qvalue_actor(), action_space=disc()), fake_batch(discrete=True)),
+        ),
+        "DiscreteCQLLoss": (
+            "offline",
+            lambda: (
+                O.DiscreteCQLLoss(_qvalue_actor(), action_space=disc()),
+                fake_batch(discrete=True),
+            ),
+        ),
         "PPOLoss": ("on-policy", on_policy(O.PPOLoss)),
         "ClipPPOLoss": ("on-policy", on_policy(O.ClipPPOLoss)),
         "KLPENPPOLoss": ("on-policy", on_policy(O.KLPENPPOLoss)),
         "A2CLoss": ("on-policy", on_policy(O.A2CLoss)),
         "ReinforceLoss": ("on-policy", on_policy(O.ReinforceLoss)),
-        "SACLoss": ("off-policy actor-critic", lambda: (O.SACLoss(_gaussian_actor(), _qvalue(), action_spec=cont()), fake_batch())),
-        "DiscreteSACLoss": ("off-policy actor-critic", lambda: (O.DiscreteSACLoss(_discrete_actor(), _action_values(), action_space=disc(), num_actions=_N), fake_batch(discrete=True))),
-        "DDPGLoss": ("off-policy actor-critic", lambda: (O.DDPGLoss(_deterministic_actor(), _qvalue()), fake_batch())),
-        "TD3Loss": ("off-policy actor-critic", lambda: (O.TD3Loss(_deterministic_actor(), _qvalue(), action_spec=cont()), fake_batch())),
-        "TD3BCLoss": ("offline", lambda: (O.TD3BCLoss(_deterministic_actor(), _qvalue(), action_spec=cont()), fake_batch())),
-        "REDQLoss": ("off-policy actor-critic", lambda: (O.REDQLoss(_gaussian_actor(), _qvalue(), action_spec=cont()), fake_batch())),
-        "IQLLoss": ("offline", lambda: (O.IQLLoss(_gaussian_actor(), _qvalue(), _critic()), fake_batch())),
-        "DiscreteIQLLoss": ("offline", lambda: (O.DiscreteIQLLoss(_discrete_actor(), _action_values(), _critic(), action_space=disc()), fake_batch(discrete=True))),
-        "CQLLoss": ("offline", lambda: (O.CQLLoss(_gaussian_actor(), _qvalue(), action_spec=cont()), fake_batch())),
-        "CrossQLoss": ("off-policy actor-critic", lambda: (O.CrossQLoss(_gaussian_actor(), _qvalue(), action_spec=cont()), fake_batch())),
+        "SACLoss": (
+            "off-policy actor-critic",
+            lambda: (O.SACLoss(_gaussian_actor(), _qvalue(), action_spec=cont()), fake_batch()),
+        ),
+        "DiscreteSACLoss": (
+            "off-policy actor-critic",
+            lambda: (
+                O.DiscreteSACLoss(
+                    _discrete_actor(), _action_values(), action_space=disc(), num_actions=_N
+                ),
+                fake_batch(discrete=True),
+            ),
+        ),
+        "DDPGLoss": (
+            "off-policy actor-critic",
+            lambda: (O.DDPGLoss(_deterministic_actor(), _qvalue()), fake_batch()),
+        ),
+        "TD3Loss": (
+            "off-policy actor-critic",
+            lambda: (
+                O.TD3Loss(_deterministic_actor(), _qvalue(), action_spec=cont()),
+                fake_batch(),
+            ),
+        ),
+        "TD3BCLoss": (
+            "offline",
+            lambda: (
+                O.TD3BCLoss(_deterministic_actor(), _qvalue(), action_spec=cont()),
+                fake_batch(),
+            ),
+        ),
+        "REDQLoss": (
+            "off-policy actor-critic",
+            lambda: (O.REDQLoss(_gaussian_actor(), _qvalue(), action_spec=cont()), fake_batch()),
+        ),
+        "IQLLoss": (
+            "offline",
+            lambda: (O.IQLLoss(_gaussian_actor(), _qvalue(), _critic()), fake_batch()),
+        ),
+        "DiscreteIQLLoss": (
+            "offline",
+            lambda: (
+                O.DiscreteIQLLoss(
+                    _discrete_actor(),
+                    _action_values("state_action_value"),
+                    _critic(),
+                    action_space=disc(),
+                ),
+                fake_batch(discrete=True),
+            ),
+        ),
+        "CQLLoss": (
+            "offline",
+            lambda: (O.CQLLoss(_gaussian_actor(), _qvalue(), action_spec=cont()), fake_batch()),
+        ),
+        "CrossQLoss": (
+            "off-policy actor-critic",
+            lambda: (O.CrossQLoss(_gaussian_actor(), _qvalue(), action_spec=cont()), fake_batch()),
+        ),
         # TQC's critics predict 25 quantiles of the return instead of its mean.
-        "TQCLoss": ("off-policy actor-critic", lambda: (O.TQCLoss(_gaussian_actor(), _qvalue(25), action_spec=cont()), fake_batch())),
-        "BCLoss": ("imitation", lambda: (O.BCLoss(_deterministic_actor(), loss_function="l2"), fake_batch())),
-    }  # fmt: skip
+        "TQCLoss": (
+            "off-policy actor-critic",
+            lambda: (O.TQCLoss(_gaussian_actor(), _qvalue(25), action_spec=cont()), fake_batch()),
+        ),
+        "BCLoss": (
+            "imitation",
+            lambda: (O.BCLoss(_deterministic_actor(), loss_function="l2"), fake_batch()),
+        ),
+    }
 
 
 @demo("Every loss, built and stepped once")
@@ -261,36 +330,43 @@ def loss_gallery(seed: int = 0) -> list[dict[str, Any]]:
     """
     torch.manual_seed(seed)
     rows = []
-    for name, (family, build) in _builders().items():
-        loss, data = build()
-        target = "-"
-        try:
-            # Losses that keep target copies need an updater; the others raise.
-            O.SoftUpdate(loss, eps=0.995)
-            target = "SoftUpdate"
-        except RuntimeError:
-            pass
-        with warnings.catch_warnings():
-            # BCLoss warns about an internal attribute name; harmless here.
-            warnings.simplefilter("ignore", UserWarning)
-            out = loss(data)
-        terms = {k: v for k, v in out.items() if k.startswith("loss")}
-        total = sum(terms.values())
-        total.backward()
-        graded = sum(p.grad is not None for p in loss.parameters())
-        rows.append(
-            {
-                "loss": name,
-                "family": family,
-                "loss terms": ", ".join(sorted(terms)),
-                "other outputs": ", ".join(sorted(k for k in out.keys() if k not in terms)) or "-",
-                "sum of loss terms": float(total),
-                "parameters with a gradient": f"{graded} / {sum(1 for _ in loss.parameters())}",
-                "target network": target,
-                "is a LossModule": isinstance(loss, O.LossModule),
-            }
-        )
+    # One thread: for networks this small, the thread pool's hand-offs cost
+    # more than the arithmetic (measured 0.1 s here against 4 s on a busy
+    # 4-core machine).
+    with one_thread():
+        for name, (family, build) in _builders().items():
+            rows.append(_step_loss(name, family, build))
     return rows
+
+
+def _step_loss(name: str, family: str, build: Callable[[], tuple[Any, Any]]) -> dict[str, Any]:
+    """Build one loss, run forward and backward once, and describe the result."""
+    with warnings.catch_warnings():
+        # BCLoss warns about an internal attribute name; harmless here.
+        warnings.simplefilter("ignore", UserWarning)
+        loss, data = build()
+    target = "-"
+    try:
+        # Losses that keep target copies need an updater; the others raise.
+        O.SoftUpdate(loss, eps=0.995)
+        target = "SoftUpdate"
+    except RuntimeError:
+        pass
+    out = loss(data)
+    terms = {k: v for k, v in out.items() if k.startswith("loss")}
+    total = sum(terms.values())
+    total.backward()
+    graded = sum(p.grad is not None for p in loss.parameters())
+    return {
+        "loss": name,
+        "family": family,
+        "loss terms": ", ".join(sorted(terms)),
+        "other outputs": ", ".join(sorted(set(out.keys()) - set(terms))) or "-",
+        "sum of loss terms": float(total.detach()),
+        "parameters with a gradient": f"{graded} / {sum(1 for _ in loss.parameters())}",
+        "target network": target,
+        "is a LossModule": isinstance(loss, O.LossModule),
+    }
 
 
 def _trajectory(steps: int, max_steps: int, seed: int) -> tuple[Any, Any, Any]:
@@ -318,11 +394,18 @@ def value_estimators(
     "value_target".
     """
     data, value, actor = _trajectory(steps, max_steps, seed)
+    # The vectorized TD(lambda) / GAE kernels raise an IndexError at exactly
+    # lambda = 0 in TorchRL 0.15; the step-by-step version handles it.
+    vectorized = lmbda > 0
     estimators = {
         "TD(0)": value_mod.TD0Estimator(gamma=gamma, value_network=value),
         "TD(1)": value_mod.TD1Estimator(gamma=gamma, value_network=value),
-        f"TD(lambda={lmbda})": value_mod.TDLambdaEstimator(gamma=gamma, lmbda=lmbda, value_network=value),
-        f"GAE(lambda={lmbda})": value_mod.GAE(gamma=gamma, lmbda=lmbda, value_network=value),
+        f"TD(lambda={lmbda})": value_mod.TDLambdaEstimator(
+            gamma=gamma, lmbda=lmbda, value_network=value, vectorized=vectorized
+        ),
+        f"GAE(lambda={lmbda})": value_mod.GAE(
+            gamma=gamma, lmbda=lmbda, value_network=value, vectorized=vectorized
+        ),
         "V-trace": value_mod.VTrace(gamma=gamma, value_network=value, actor_network=actor),
     }
     advantages, targets = {}, {}
@@ -338,7 +421,9 @@ def value_estimators(
         "advantages": advantages,
         "value targets": targets,
         "TD(lambda) == GAE": bool(torch.allclose(td_lambda, gae, atol=1e-5)),
-        "all are ValueEstimatorBase": all(isinstance(e, value_mod.ValueEstimatorBase) for e in estimators.values()),
+        "all are ValueEstimatorBase": all(
+            isinstance(e, value_mod.ValueEstimatorBase) for e in estimators.values()
+        ),
         "ValueEstimators enum": [e.name for e in O.ValueEstimators],
     }
 
@@ -355,9 +440,17 @@ def loss_value_estimator(seed: int = 0) -> dict[str, Any]:
     actor = _gaussian_actor()
     loss = O.ClipPPOLoss(actor, _critic())
     data = fake_batch(actor=actor)
-    out = {"default estimator": type(loss.value_estimator).__name__ if loss.value_estimator is not None else None}
+    out = {
+        "default estimator": type(loss.value_estimator).__name__
+        if loss.value_estimator is not None
+        else None
+    }
+    # The same batch each time: only the advantage computation changes, so
+    # the differences in loss_objective come from the estimator alone.
     for kind in (O.ValueEstimators.TD0, O.ValueEstimators.TDLambda, O.ValueEstimators.GAE):
-        loss.make_value_estimator(kind, gamma=0.99, **({"lmbda": 0.95} if kind != O.ValueEstimators.TD0 else {}))
+        loss.make_value_estimator(
+            kind, gamma=0.99, **({"lmbda": 0.95} if kind != O.ValueEstimators.TD0 else {})
+        )
         with torch.no_grad():
             result = loss(data.clone())
         out[f"{kind.name}: estimator class"] = type(loss.value_estimator).__name__
@@ -385,9 +478,14 @@ def target_updates(eps: float = 0.9, interval: int = 3, steps: int = 10) -> dict
                 p.add_(1.0)
         gaps = []
         for _ in range(steps + 1):
-            online = loss.value_network_params.flatten_keys()
-            target = loss.target_value_network_params.flatten_keys()
-            gaps.append(float(sum((online[k] - target[k]).abs().mean() for k in online.keys()) / len(online.keys())))
+            online = loss.value_network_params.flatten_keys().detach()
+            target = loss.target_value_network_params.flatten_keys().detach()
+            gaps.append(
+                float(
+                    sum((online[k] - target[k]).abs().mean() for k in online.keys(True, True))
+                    / len(online.keys())
+                )
+            )
             updater.step()
         return gaps
 

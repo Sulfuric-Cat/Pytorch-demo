@@ -109,9 +109,11 @@ def voice(seconds: float = 1.5, sample_rate: int = RATE, seed: int = 0) -> torch
     envelope = torch.zeros(n, dtype=torch.float64)
     for start, stop in ((0.15, 0.45), (0.55, 0.8), (1.05, 1.35)):
         a, b = int(start * sample_rate), int(stop * sample_rate)
-        envelope[a:b] = torch.hann_window(b - a, periodic=False, dtype=torch.float64)
+        # A shorter clip simply cuts off the later syllables.
+        window = torch.hann_window(b - a, periodic=False, dtype=torch.float64)
+        envelope[a:b] = window[: max(0, min(b, n) - a)]
     burst = torch.zeros(n, dtype=torch.float64)
-    a, b = int(0.85 * sample_rate), int(0.98 * sample_rate)
+    a, b = min(int(0.85 * sample_rate), n), min(int(0.98 * sample_rate), n)
     burst[a:b] = 0.05 * torch.randn(b - a, generator=g, dtype=torch.float64)
     burst = burst - burst.roll(1)  # a crude high-pass: fricatives are mostly high frequencies
     wave = tone * envelope / tone.abs().max() * 0.8 + burst

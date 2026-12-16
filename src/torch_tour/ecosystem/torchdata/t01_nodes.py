@@ -26,7 +26,7 @@ from typing import Any
 import torch
 from torch.utils.data import DataLoader, Dataset, RandomSampler, default_collate
 
-from torch_tour.env import optional_import, require
+from torch_tour.env import Unavailable, optional_import, require
 from torch_tour.registry import Api, Topic, demo
 
 tn = optional_import("torchdata.nodes")
@@ -134,10 +134,13 @@ class CountTo:
     """
 
     def __init__(self, n: int) -> None:
-        self.n, self.start = n, 0
+        self.n, self.start, self._restored = n, 0, False
 
     def __iter__(self) -> Any:
-        for i in range(self.start, self.n):
+        # Continue from a restored position once; every other epoch starts at 0.
+        first = self.start if self._restored else 0
+        self._restored = False
+        for i in range(first, self.n):
             self.start = i + 1
             yield i
 
@@ -145,7 +148,7 @@ class CountTo:
         return {"start": self.start}
 
     def load_state_dict(self, state_dict: dict[str, int]) -> None:
-        self.start = state_dict["start"]
+        self.start, self._restored = state_dict["start"], True
 
 
 # ---------------------------------------------------------------------------
@@ -167,11 +170,18 @@ def first_pipeline(n: int = 10, batch_size: int = 3, drop_last: bool = False) ->
     batched = tn.Batcher(mapped, batch_size=batch_size, drop_last=drop_last)
     loader = tn.Loader(batched)
     first, second = list(loader), list(loader)
-    flat = list(tn.Loader(tn.Unbatcher(tn.Batcher(tn.IterableWrapper(range(n)), batch_size,
-                                                  drop_last=False))))
+    flat = list(
+        tn.Loader(
+            tn.Unbatcher(tn.Batcher(tn.IterableWrapper(range(n)), batch_size, drop_last=False))
+        )
+    )
     return {
-        "stages": ["IterableWrapper(range(n))", "Mapper(square)", f"Batcher({batch_size})",
-                   "Loader"],
+        "stages": [
+            "IterableWrapper(range(n))",
+            "Mapper(square)",
+            f"Batcher({batch_size})",
+            "Loader",
+        ],
         "epoch 1": first,
         "epoch 2 (the Loader resets the chain)": second,
         # Mapper is a ParallelMapper with num_workers=0: one implementation.
@@ -191,10 +201,13 @@ def map_style_sources(n: int = 6, seed: int = 0, epochs: int = 2) -> dict[str, A
     """
     dataset = [f"item{i}" for i in range(n)]
     sampler = RandomSampler(range(n), generator=torch.Generator().manual_seed(seed))
+    # The Loader resets the chain each epoch; the sampler then draws a new order
+    # from its generator, which carries on from where the last epoch left it.
     loader = tn.Loader(tn.MapStyleWrapper(dataset, sampler))
     orders = [list(loader) for _ in range(epochs)]
-    indices = tn.Loader(tn.SamplerWrapper(RandomSampler(
-        range(n), generator=torch.Generator().manual_seed(seed))))
+    indices = tn.Loader(
+        tn.SamplerWrapper(RandomSampler(range(n), generator=torch.Generator().manual_seed(seed)))
+    )
     return {
         "epochs (MapStyleWrapper)": orders,
         "every item once per epoch": all(sorted(o) == sorted(dataset) for o in orders),
@@ -264,6 +277,7 @@ def parallel_threads(
     items in flight, and so the memory used.
     """
     t0 = time.time()
+    # functools.partial binds the extra arguments: map_fn receives one item.
     node = tn.ParallelMapper(
         tn.IterableWrapper(range(items)),
         functools.partial(timed_work, delay=delay, t0=t0),
@@ -298,6 +312,7 @@ def parallel_processes(workers: int = 2, items: int = 8, delay: float = 0.05) ->
         functools.partial(timed_work, delay=delay, t0=t0),
         num_workers=workers,
         method="process",
+        # Explicit "spawn": the same behaviour on every OS (fork is Linux only).
         multiprocessing_context="spawn",
     )
     events = list(tn.Loader(node))
@@ -319,13 +334,16 @@ def prefetch_and_pin(items: int = 6, prefetch_factor: int = 2) -> dict[str, Any]
     so that a later .to(device, non_blocking=True) can overlap with compute.
     Pinning needs an accelerator; without one the PinMemory part is skipped.
     """
-    loader = tn.Loader(tn.Prefetcher(tn.IterableWrapper(range(items)),
-                                     prefetch_factor=prefetch_factor))
+    # prefetch_factor bounds the queue: more items ready means more memory held.
+    loader = tn.Loader(
+        tn.Prefetcher(tn.IterableWrapper(range(items)), prefetch_factor=prefetch_factor)
+    )
     out: dict[str, Any] = {"Prefetcher output": list(loader)}
     try:
+        # On a CPU-only build PinMemory fails with an AssertionError from CUDA.
         require("accelerator")
-    except Exception as err:
-        out["PinMemory"] = f"skipped: {getattr(err, 'reason', err)}"
+    except Unavailable as err:
+        out["PinMemory"] = f"skipped: {err.reason}"
         return out
     pinned = list(tn.Loader(tn.PinMemory(tn.IterableWrapper([torch.zeros(4)] * items))))
     out["PinMemory: is_pinned()"] = [t.is_pinned() for t in pinned]
@@ -356,6 +374,7 @@ def weighted_mixing(
     sampler = tn.MultiNodeWeightedSampler(
         sources, weights, stop_criteria=getattr(tn.StopCriteria, stop), seed=seed
     )
+    # CYCLE_FOREVER never raises StopIteration, so the loop must cap the count.
     items = []
     for item in tn.Loader(sampler):
         items.append(item)
@@ -389,8 +408,9 @@ def _pipeline(n: int, batch_size: int, workers: int, seed: int) -> Any:
 
 
 @demo("Checkpointing mid-epoch with state_dict")
-def checkpoint_resume(n: int = 24, batch_size: int = 4, stop_after: int = 3, seed: int = 0
-                      ) -> dict[str, Any]:
+def checkpoint_resume(
+    n: int = 24, batch_size: int = 4, stop_after: int = 3, seed: int = 0
+) -> dict[str, Any]:
     """Loader.state_dict() captures where every node is; load_state_dict resumes there.
 
     A new Loader built the same way and given the state produces exactly
@@ -399,6 +419,8 @@ def checkpoint_resume(n: int = 24, batch_size: int = 4, stop_after: int = 3, see
     enough to store in a training checkpoint. A Stateful iterable is saved
     through its own state_dict instead of being fast-forwarded.
     """
+    # Two identically built pipelines: one runs straight through, the other is
+    # interrupted and its state handed to a third, freshly built one.
     reference = list(_pipeline(n, batch_size, 2, seed))
     loader = _pipeline(n, batch_size, 2, seed)
     it = iter(loader)
@@ -457,13 +479,22 @@ def migration(n: int = 12, batch_size: int = 4, seed: int = 0) -> dict[str, Any]
         "DataLoader batches": old,
         "nodes batches": new,
         "identical": old == new,
-        "nodes stages": ["SamplerWrapper(RandomSampler)", "ParallelMapper(dataset[i])",
-                         "Batcher", "Mapper(default_collate)", "Prefetcher", "Loader"],
+        "nodes stages": [
+            "SamplerWrapper(RandomSampler)",
+            "ParallelMapper(dataset[i])",
+            "Batcher",
+            "Mapper(default_collate)",
+            "Prefetcher",
+            "Loader",
+        ],
     }
 
 
-@demo("Throughput: DataLoader workers versus ParallelMapper threads", slow=True,
-      fast={"items": 16, "max_workers": 2})
+@demo(
+    "Throughput: DataLoader workers versus ParallelMapper threads",
+    slow=True,
+    fast={"items": 16, "max_workers": 2},
+)
 def throughput(items: int = 64, delay: float = 0.01, max_workers: int = 4) -> dict[str, Any]:
     """Items per second for a dataset whose reads wait `delay` seconds (like disk or network).
 
@@ -486,7 +517,9 @@ def throughput(items: int = 64, delay: float = 0.01, max_workers: int = 4) -> di
         )
         # num_workers=0 maps in the calling thread, like DataLoader's num_workers=0.
         node = tn.ParallelMapper(
-            tn.IterableWrapper(range(items)), dataset.__getitem__, num_workers=workers,
+            tn.IterableWrapper(range(items)),
+            dataset.__getitem__,
+            num_workers=workers,
             method="thread",
         )
         nodes = tn.Loader(tn.Mapper(tn.Batcher(node, 8, drop_last=False), default_collate))

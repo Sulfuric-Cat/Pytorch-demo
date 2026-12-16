@@ -191,7 +191,18 @@ def _(mo):
 
 
 @app.cell
-def _(Unavailable, gui, mix_a, mix_b, mix_c, mix_seed, mix_stop, mo, topic, viz):
+def _(
+    Unavailable,
+    gui,
+    mix_a,
+    mix_b,
+    mix_c,
+    mix_seed,
+    mix_stop,
+    mo,
+    topic,
+    viz,
+):
     _w = (
         gui.run(
             topic.weighted_mixing,
@@ -306,7 +317,17 @@ def _(gui, mo):
 
 
 @app.cell
-def _(Unavailable, gui, mo, topic, tp_button, tp_delay, tp_items, tp_workers, viz):
+def _(
+    Unavailable,
+    gui,
+    mo,
+    topic,
+    tp_button,
+    tp_delay,
+    tp_items,
+    tp_workers,
+    viz,
+):
     if tp_button.value:
         _t = gui.run(
             topic.throughput,

@@ -133,8 +133,8 @@ IDs are stable. A topic's module is `src/torch_tour/<group>/tNN_<name>.py` and i
 | torchaudio/04 | Models, losses and alignment | `t04_models` | `audio` | planned |
 | torchaudio/05 | Multi-channel processing and metrics | `t05_multichannel` | `audio` | planned |
 | torchaudio/06 | Pipelines and datasets | `t06_pipelines_datasets` | `audio`; download toggle | planned |
-| torchdata/01 | torchdata.nodes | `t01_nodes` | `data` | planned |
-| torchdata/02 | StatefulDataLoader | `t02_stateful_dataloader` | `data` | planned |
+| torchdata/01 | torchdata.nodes | `t01_nodes` | `data` | done |
+| torchdata/02 | StatefulDataLoader | `t02_stateful_dataloader` | `data` | done |
 | torchao/01 | Post-training quantization with `quantize_` | `t01_quantize` | `ao` | planned |
 | torchao/02 | Quantization-aware training | `t02_qat` | `ao` | planned |
 | torchao/03 | Sparsity | `t03_sparsity` | `ao` | planned |

@@ -1,5 +1,7 @@
 # torch-tour
 
+> **Personal self-study project.** I made this to learn PyTorch and its ecosystem for myself. It is not a maintained library or product: it is not actively developed for others, issues and pull requests may go unanswered, and it may fall behind new PyTorch releases. Use it as reference material at your own discretion.
+
 A study app for PyTorch 2.15 and its official libraries. Each topic shows working code next to what it produces, in a [marimo](https://marimo.io) notebook with sliders, dropdowns and run buttons.
 
 - **Part 1, Core**: the `torch` package.

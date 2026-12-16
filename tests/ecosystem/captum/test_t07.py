@@ -36,7 +36,12 @@ def test_the_city_decides_the_answer_not_the_name():
     assert out["seq_attr"]["tokyo"] > 5
     assert abs(out["seq_attr"]["bob"]) < 0.1
     assert out["token_attr"].shape == (len(out["output tokens"]), 2)
-    assert out["prompt with the city removed"] == "bob went to rome and ate"
+    removed = out["prompt with the city removed"]
+    assert removed.startswith("bob went to ") and "tokyo" not in removed
+    assert (
+        removed
+        == topic.template_attribution(name="bob", city="tokyo")["prompt with the city removed"]
+    )
     assert plt.get_fignums() == before
 
 

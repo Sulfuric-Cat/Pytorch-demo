@@ -146,18 +146,18 @@ IDs are stable. A topic's module is `src/torch_tour/<group>/tNN_<name>.py` and i
 | executorch/03 | Python runtime | `t03_runtime` | `executorch` | planned |
 | executorch/04 | Quantization for edge devices | `t04_quantization` | `executorch`, `ao` | planned |
 | executorch/05 | Developer tools | `t05_devtools` | `executorch` | planned |
-| captum/01 | Gradient-based attribution | `t01_gradient_attribution` | `captum` | planned |
-| captum/02 | Perturbation-based attribution | `t02_perturbation` | `captum` | planned |
-| captum/03 | NoiseTunnel, baselines and visualization | `t03_noise_visualization` | `captum` | planned |
-| captum/04 | Layer and neuron attribution | `t04_layer_neuron` | `captum` | planned |
-| captum/05 | Metrics and robustness | `t05_metrics_robustness` | `captum` | planned |
-| captum/06 | Concepts and influential examples | `t06_concept_influence` | `captum` | planned |
-| captum/07 | LLM attribution and stochastic gates | `t07_llm_gates` | `captum` | planned |
-| opacus/01 | DP-SGD with PrivacyEngine | `t01_privacy_engine` | `opacus` | planned |
-| opacus/02 | Per-sample gradients | `t02_grad_samples` | `opacus` | planned |
-| opacus/03 | Privacy accounting and schedulers | `t03_accounting` | `opacus` | planned |
-| opacus/04 | Validation, DP layers and memory | `t04_validation_layers` | `opacus` | planned |
-| opacus/05 | Fast gradient clipping and distributed DP | `t05_fast_clipping` | `opacus` | planned |
+| captum/01 | Gradient-based attribution | `t01_gradient_attribution` | `captum` | done |
+| captum/02 | Perturbation-based attribution | `t02_perturbation` | `captum` | done |
+| captum/03 | NoiseTunnel, baselines and visualization | `t03_noise_visualization` | `captum` | done |
+| captum/04 | Layer and neuron attribution | `t04_layer_neuron` | `captum` | done |
+| captum/05 | Metrics and robustness | `t05_metrics_robustness` | `captum` | done |
+| captum/06 | Concepts and influential examples | `t06_concept_influence` | `captum` | done |
+| captum/07 | LLM attribution and stochastic gates | `t07_llm_gates` | `captum` | done |
+| opacus/01 | DP-SGD with PrivacyEngine | `t01_privacy_engine` | `opacus` | done |
+| opacus/02 | Per-sample gradients | `t02_grad_samples` | `opacus` | done |
+| opacus/03 | Privacy accounting and schedulers | `t03_accounting` | `opacus` | done |
+| opacus/04 | Validation, DP layers and memory | `t04_validation_layers` | `opacus` | done |
+| opacus/05 | Fast gradient clipping and distributed DP | `t05_fast_clipping` | `opacus` | done |
 | torchrl/01 | Specs and environments | `t01_envs_specs` | `rl` | planned |
 | torchrl/02 | Transforms and batched environments | `t02_transforms` | `rl` | planned |
 | torchrl/03 | Modules: actors, values, distributions, exploration | `t03_modules` | `rl` | planned |

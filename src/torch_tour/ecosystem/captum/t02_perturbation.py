@@ -247,7 +247,11 @@ def feature_ablation(
     }
 
 
-@demo("Six methods on a tabular model: agreement and cost")
+@demo(
+    "Six methods on a tabular model: agreement and cost",
+    slow=True,
+    fast={"n_examples": 4, "n_samples": 40},
+)
 def tabular_agreement(n_examples: int = 8, n_samples: int = 100, seed: int = 0) -> dict[str, Any]:
     """Attribute the same examples with every perturbation method, plus IG for reference.
 

@@ -307,6 +307,8 @@ def template_attribution(
                 forward_in_tokens=False,
                 **extra,
             )
+            # With ProductBaselines each call draws a new replacement city.
+            city_removed = inp.to_model_input(torch.tensor([[1, 0]]))
         finally:
             random.setstate(state)
     with _pyplot_untouched():
@@ -317,7 +319,7 @@ def template_attribution(
         "answer": answer,
         "features": inp.values,
         "interpretable tensor": inp.to_tensor(),
-        "prompt with the city removed": inp.to_model_input(torch.tensor([[1, 0]])),
+        "prompt with the city removed": city_removed,
         "seq_attr": dict(zip(result.input_tokens, result.seq_attr.tolist(), strict=True)),
         "token_attr": result.token_attr,
         "output tokens": result.output_tokens,

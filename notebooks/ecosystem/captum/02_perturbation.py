@@ -114,19 +114,24 @@ def _(Unavailable, fa_index, fa_mask, gui, mo, topic, viz):
 
 
 @app.cell
-def _(mo):
+def _(gui, mo):
     tab_examples = mo.ui.slider(2, 32, value=8, label="examples", show_value=True)
     tab_samples = mo.ui.slider(20, 400, step=20, value=100, label="n_samples", show_value=True)
-    mo.hstack([tab_examples, tab_samples], justify="start", gap=2)
-    return tab_examples, tab_samples
+    tab_button = gui.run_button("Run the six methods")
+    mo.hstack([tab_examples, tab_samples, tab_button], justify="start", gap=2)
+    return tab_button, tab_examples, tab_samples
 
 
 @app.cell
-def _(Unavailable, gui, mo, tab_examples, tab_samples, topic, viz):
-    _t = gui.run(
-        topic.tabular_agreement, n_examples=tab_examples.value, n_samples=tab_samples.value
+def _(Unavailable, gui, mo, tab_button, tab_examples, tab_samples, topic, viz):
+    _t = (
+        gui.run(topic.tabular_agreement, n_examples=tab_examples.value, n_samples=tab_samples.value)
+        if tab_button.value
+        else None
     )
-    if isinstance(_t, Unavailable):
+    if _t is None:
+        _out = mo.md("*Press the button to run this demo (a few seconds: exact Shapley values).*")
+    elif isinstance(_t, Unavailable):
         _out = _t
     else:
         _out = mo.vstack(

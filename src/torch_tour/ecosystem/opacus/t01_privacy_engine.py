@@ -162,6 +162,12 @@ def loader(x: torch.Tensor, y: torch.Tensor, batch_size: int, seed: int = 0) -> 
     )
 
 
+def new_engine(accountant: str = "prv") -> Any:
+    """A PrivacyEngine, created without its secure_mode warning."""
+    with quiet():
+        return opacus.PrivacyEngine(accountant=accountant)
+
+
 @torch.no_grad()
 def accuracy(model: nn.Module, x: torch.Tensor, y: torch.Tensor) -> float:
     return float((model(x).argmax(1) == y).float().mean())
@@ -210,7 +216,7 @@ def train_private(
     d = moons(seed=seed)
     model = mlp(seed)
     optimizer = torch.optim.SGD(model.parameters(), lr=lr, momentum=0.5)
-    engine = opacus.PrivacyEngine(accountant=accountant)
+    engine = new_engine(accountant)
     with quiet():
         model, optimizer, train_loader = engine.make_private(
             module=model,
@@ -227,12 +233,17 @@ def train_private(
             step += 1
             optimizer.zero_grad()
             loss = nn.functional.cross_entropy(model(xb), yb)
-            loss.backward()
+            # Opacus's backward hooks warn when the input needs no gradient,
+            # which is the normal case for data.
+            with quiet():
+                loss.backward()
             optimizer.step()
             if step % eval_every == 0:
                 val = accuracy(model, d["x_val"], d["y_val"])
                 with quiet():
-                    epsilon = engine.get_epsilon(DELTA) if noise_multiplier > 0 else float("inf")
+                    epsilon = (
+                        float(engine.get_epsilon(DELTA)) if noise_multiplier > 0 else float("inf")
+                    )
                 if writer is not None:
                     writer.add_scalar("val/accuracy", val, step)
                     writer.add_scalar("privacy/epsilon", epsilon, step)
@@ -253,7 +264,7 @@ def _train(
     train_loader = loader(d["x"], d["y"], 25, seed)
     engine = None
     if noise_multiplier is not None:
-        engine = opacus.PrivacyEngine(accountant=accountant)
+        engine = new_engine(accountant)
         with quiet():
             model, optimizer, train_loader = engine.make_private(
                 module=model,
@@ -263,7 +274,7 @@ def _train(
                 max_grad_norm=1.0,
                 noise_generator=torch.Generator().manual_seed(seed),
             )
-    with one_thread():
+    with one_thread(), quiet():
         for _ in range(epochs):
             for xb, yb in train_loader:
                 optimizer.zero_grad()
@@ -274,7 +285,7 @@ def _train(
         epsilon = float("inf")
     else:
         with quiet():
-            epsilon = engine.get_epsilon(DELTA)
+            epsilon = float(engine.get_epsilon(DELTA))
     return {"model": model, "accuracy": accuracy(model, d["x_val"], d["y_val"]), "epsilon": epsilon}
 
 
@@ -294,6 +305,7 @@ def privacy_utility(
     accuracy. Noise multiplier 0 still clips every per-example gradient, so
     the gap between it and plain SGD is the cost of clipping alone.
     """
+    # Same data, model seed and batches for every run: only the noise differs.
     rows = [{"noise multiplier": "none (plain SGD)", **_without_model(_train(None, epochs, seed))}]
     for sigma in noise_multipliers:
         rows.append({"noise multiplier": sigma, **_without_model(_train(sigma, epochs, seed))})
@@ -304,7 +316,7 @@ def _without_model(result: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in result.items() if k != "model"}
 
 
-@demo("make_private_with_epsilon: pick the budget, get the noise")
+@demo("make_private_with_epsilon: pick the budget, get the noise", slow=True)
 def with_target_epsilon(
     target_epsilon: float = 2.0, epochs: int = 4, batch_size: int = 25, seed: int = 0
 ) -> dict[str, Any]:
@@ -317,7 +329,7 @@ def with_target_epsilon(
     d = moons(seed=seed)
     model = mlp(seed)
     optimizer = torch.optim.SGD(model.parameters(), lr=0.5, momentum=0.5)
-    engine = opacus.PrivacyEngine()
+    engine = new_engine()
     with quiet():
         model, optimizer, train_loader = engine.make_private_with_epsilon(
             module=model,
@@ -328,8 +340,9 @@ def with_target_epsilon(
             epochs=epochs,
             max_grad_norm=1.0,
         )
+    # Count the steps: the budget only holds if training stops at the plan.
     steps = 0
-    with one_thread():
+    with one_thread(), quiet():
         for _ in range(epochs):
             for xb, yb in train_loader:
                 optimizer.zero_grad()
@@ -337,7 +350,7 @@ def with_target_epsilon(
                 optimizer.step()
                 steps += 1
         with quiet():
-            spent = engine.get_epsilon(DELTA)
+            spent = float(engine.get_epsilon(DELTA))
     return {
         "target epsilon": target_epsilon,
         "noise multiplier chosen": optimizer.noise_multiplier,
@@ -362,7 +375,7 @@ def checkpoint_roundtrip(steps: int = 20, seed: int = 0) -> dict[str, Any]:
     d = moons(seed=seed)
 
     def private(model_seed: int) -> tuple[Any, Any, Any, Any]:
-        engine = opacus.PrivacyEngine(accountant="rdp")
+        engine = new_engine(accountant="rdp")
         model = mlp(model_seed)
         optimizer = torch.optim.SGD(model.parameters(), lr=0.5)
         with quiet():
@@ -376,7 +389,7 @@ def checkpoint_roundtrip(steps: int = 20, seed: int = 0) -> dict[str, Any]:
         return engine, model, optimizer, train_loader
 
     engine, model, optimizer, train_loader = private(seed)
-    with one_thread():
+    with one_thread(), quiet():
         for i, (xb, yb) in enumerate(train_loader):
             if i == steps:
                 break
@@ -393,19 +406,22 @@ def checkpoint_roundtrip(steps: int = 20, seed: int = 0) -> dict[str, Any]:
         engine2, model2, optimizer2, _ = private(seed + 1)
         before = accuracy(model2, d["x_val"], d["y_val"])
         extra = engine2.load_checkpoint(path=path, module=model2, optimizer=optimizer2)
-        epsilon, epsilon2 = engine.get_epsilon(DELTA), engine2.get_epsilon(DELTA)
+        epsilon, epsilon2 = float(engine.get_epsilon(DELTA)), float(engine2.get_epsilon(DELTA))
     same = all(
         torch.equal(a, b)
         for a, b in zip(model.state_dict().values(), model2.state_dict().values(), strict=True)
     )
     return {
         "checkpoint size (bytes)": size,
-        "keys in the checkpoint": sorted(extra),
+        # load_checkpoint returns the dict after taking out the optimizer state.
+        "keys returned by load_checkpoint": sorted(extra),
         "weights restored": same,
         "accuracy before loading": before,
         "accuracy after loading": accuracy(model2, d["x_val"], d["y_val"]),
-        "accountant steps saved": len(engine.accountant),
-        "accountant steps restored": len(engine2.accountant),
+        # The history holds (noise multiplier, sample rate, steps) entries;
+        # consecutive steps with the same settings share one entry.
+        "accountant history saved": engine.accountant.history,
+        "accountant history restored": engine2.accountant.history,
         "epsilon before saving": epsilon,
         "epsilon after loading": epsilon2,
     }

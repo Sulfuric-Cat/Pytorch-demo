@@ -22,6 +22,7 @@ __all__ = [
     "image_strip",
     "matrix",
     "multi_line",
+    "privacy_utility",
     "ranked_bars",
     "token_bars",
     "token_matrix",
@@ -219,12 +220,21 @@ def histogram(
     vlines: Mapping[str, float] | None = None,
 ) -> Figure:
     """Overlaid histograms (batch sizes, gradient norms), with optional marker lines."""
+    import numpy as np
+
     fig = new_figure(6.0, 3.2)
     ax = fig.subplots()
+    # Shared bin edges, so groups are comparable and a constant group (all
+    # clipped norms equal) still lands in one visible bar.
+    everything = np.concatenate([np.asarray(list(v), dtype=float) for v in groups.values()])
+    low, high = float(everything.min()), float(everything.max())
+    if high - low < 1e-9:
+        low, high = low - 0.5, high + 0.5
+    edges = np.linspace(low, high, bins + 1)
     for i, (name, values) in enumerate(groups.items()):
         ax.hist(
             list(values),
-            bins=bins,
+            bins=edges,
             alpha=0.6,
             label=name,
             color=PALETTE[i % len(PALETTE)],
@@ -340,4 +350,32 @@ def ranked_bars(
         ax.legend(handles=[Patch(color=PALETTE[3], label=label)], frameon=False, fontsize=8)
     if title:
         ax.set_title(title, fontsize=10)
+    return fig
+
+
+def privacy_utility(
+    epsilons: Sequence[float],
+    accuracies: Sequence[float],
+    labels: Sequence[str],
+    references: Mapping[str, float] | None = None,
+) -> Figure:
+    """Accuracy against epsilon (log scale), one labelled point per run.
+
+    Runs without a finite epsilon (plain SGD, clipping only) cannot sit on the
+    x axis; they are drawn as horizontal reference lines instead.
+    """
+    fig = new_figure(6.0, 3.6)
+    ax = fig.subplots()
+    ax.plot(list(epsilons), list(accuracies), marker="o", color=PALETTE[0], linewidth=1.6)
+    for x, y, text in zip(epsilons, accuracies, labels, strict=True):
+        ax.annotate(text, (x, y), textcoords="offset points", xytext=(4, -10), fontsize=7)
+    for i, (name, y) in enumerate((references or {}).items()):
+        ax.axhline(y, color=PALETTE[(i + 1) % len(PALETTE)], linestyle="--", label=name)
+    ax.set_xscale("log")
+    ax.set_xlabel("epsilon (smaller = more private)")
+    ax.set_ylabel("validation accuracy")
+    ax.grid(alpha=0.25)
+    ax.spines[["top", "right"]].set_visible(False)
+    if references:
+        ax.legend(frameon=False, fontsize=8)
     return fig

@@ -360,6 +360,7 @@ _EXTRAS: dict[str, tuple[str, str]] = {
     "captum": ("captum", ""),
     "opacus": ("opacus", ""),
     "sklearn": ("captum", ""),
+    "hydra": ("rl", ""),
     "onnx": ("onnx", ""),
     "onnxscript": ("onnx", ""),
     "onnxruntime": ("onnx", ""),

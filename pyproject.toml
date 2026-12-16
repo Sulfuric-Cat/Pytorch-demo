@@ -51,7 +51,8 @@ codec = ["torchcodec==1.0.0"]
 data = ["torchdata==0.11.0"]
 ao = ["torchao==0.18.0"]
 tensordict = ["tensordict==0.15.7"]
-rl = ["torchrl==0.15.0", "tensordict==0.15.7"]
+# hydra-core: TorchRL's configuration system (torchrl.trainers config dataclasses).
+rl = ["torchrl==0.15.0", "tensordict==0.15.7", "hydra-core>=1.3"]
 # fbgemm-gpu (torchrec's backend) only ships Linux wheels.
 rec = [
     "torchrec==1.10.0; sys_platform == 'linux'",

@@ -2270,6 +2270,7 @@ all = [
     { name = "fbgemm-gpu", version = "1.10.0", source = { registry = "https://pypi.org/simple" }, marker = "(sys_platform == 'linux' and extra != 'extra-10-torch-tour-cpu' and extra != 'extra-10-torch-tour-cuda') or (extra == 'extra-10-torch-tour-cpu' and extra == 'extra-10-torch-tour-cuda')" },
     { name = "fbgemm-gpu", version = "1.10.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'linux' and extra == 'extra-10-torch-tour-cpu') or (extra == 'extra-10-torch-tour-cpu' and extra == 'extra-10-torch-tour-cuda')" },
     { name = "fbgemm-gpu", version = "1.10.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform == 'linux' and extra == 'extra-10-torch-tour-cuda') or (extra == 'extra-10-torch-tour-cpu' and extra == 'extra-10-torch-tour-cuda')" },
+    { name = "hydra-core" },
     { name = "ninja" },
     { name = "onnx" },
     { name = "onnxruntime" },
@@ -2351,6 +2352,7 @@ rec = [
     { name = "torchrec", version = "1.10.0+cu132", source = { registry = "https://download.pytorch.org/whl/cu132" }, marker = "(sys_platform == 'linux' and extra == 'extra-10-torch-tour-cuda') or (extra == 'extra-10-torch-tour-cpu' and extra == 'extra-10-torch-tour-cuda')" },
 ]
 rl = [
+    { name = "hydra-core" },
     { name = "tensordict" },
     { name = "torchrl" },
 ]
@@ -2385,6 +2387,7 @@ requires-dist = [
     { name = "fbgemm-gpu", marker = "python_full_version < '0' and sys_platform == 'linux' and extra == 'cuda'", specifier = "==1.10.0", index = "https://download.pytorch.org/whl/cu132", conflict = { package = "torch-tour", extra = "cuda" } },
     { name = "fbgemm-gpu", marker = "sys_platform == 'linux' and extra == 'rec'", specifier = "==1.10.0" },
     { name = "fbgemm-gpu", marker = "python_full_version < '0' and sys_platform != 'linux' and extra == 'cuda'", specifier = "==1.10.0" },
+    { name = "hydra-core", marker = "extra == 'rl'", specifier = ">=1.3" },
     { name = "matplotlib", specifier = ">=3.10" },
     { name = "ninja", marker = "extra == 'cpp'", specifier = ">=1.11" },
     { name = "numpy", specifier = ">=2.1" },

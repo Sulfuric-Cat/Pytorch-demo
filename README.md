@@ -102,6 +102,45 @@ Training topics log to TensorBoard under `runs/`:
 uv run --no-sync tensorboard --logdir runs
 ```
 
+## Use it from VS Code or Jupyter
+
+The notebooks are marimo notebooks: plain `.py` files, not Jupyter `.ipynb` files. Their controls (sliders, dropdowns, run buttons) only work in marimo, because marimo re-runs the cells that depend on a control when it changes. Every topic, though, is a module of plain functions that return data, so any Python tool can call them.
+
+### VS Code
+
+Open the project folder and choose the project's interpreter: **Python: Select Interpreter** → `.venv`. Then use any of these:
+
+- **The full GUI inside VS Code.** Run `uv run --no-sync marimo edit notebooks` in VS Code's terminal. VS Code forwards the port and offers to open it; everything works as in a browser.
+- **The marimo extension.** marimo publishes a VS Code extension that opens marimo notebooks in the editor. It has not been tested with this project.
+- **Your own code.** Call a topic from a script, the debugger, or a `# %%` cell in the Python Interactive window:
+  ```python
+  from torch_tour.core import t01_tensor_creation as topic
+
+  topic.dtype_table()
+  ```
+  The helpers in `torch_tour.viz` return matplotlib figures you can show or save.
+
+To use VS Code's Jupyter extension with `.venv`, it asks to install `ipykernel` there. A later `uv sync` removes it again, because uv keeps the environment exactly as the lock file says; VS Code then asks again.
+
+### Jupyter Notebook or JupyterLab
+
+Start JupyterLab with the project's packages available (uv adds JupyterLab for this command only and leaves `.venv` unchanged):
+
+```bash
+uv run --no-sync --with jupyterlab jupyter lab
+```
+
+Then either:
+
+- **Call the topics directly**, as in the VS Code example above. This is the most flexible way to experiment: you get the same data the GUI shows.
+- **Convert a topic notebook** to `.ipynb`. The converter needs `nbformat`, which uv adds for this command:
+  ```bash
+  uv run --no-sync --with nbformat marimo export ipynb notebooks/core/01_tensor_creation.py -o 01_tensor_creation.ipynb
+  ```
+  The converted notebook runs in Jupyter and shows the code next to its tables and figures. Two things differ:
+  - **Static controls.** Controls are drawn but changing them does nothing. To try other values, edit the call (for example `n=7` instead of `n=n.value`).
+  - **Run buttons.** Demos slower than about a second stay behind their run buttons; call those functions directly.
+
 ## Run it in Google Colab
 
 You can run the project in the Colab web app at <https://colab.research.google.com> without installing anything locally. These steps have not been tested on Colab yet; please treat them as a starting point.

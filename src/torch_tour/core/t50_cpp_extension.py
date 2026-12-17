@@ -201,7 +201,11 @@ def inline_extension(n: int = 20000, decay: float = 0.9, seed: int = 0) -> dict[
             # A dict maps each function to its Python docstring.
             functions={"decayed_sum": "y[i] = decay * y[i-1] + x[i], in C++"},
             build_directory=tmp,
-            extra_cflags=["-O2"] if sys.platform != "win32" else ["/O2"],
+            # Keep the floating-point steps exactly as written. Without this,
+            # GCC may fuse `decay * acc + in[i]` into one FMA instruction, which
+            # rounds once instead of twice and no longer matches Python's loop
+            # bit for bit. MSVC does not fuse under its default /fp:precise.
+            extra_cflags=["-O2", "-ffp-contract=off"] if sys.platform != "win32" else ["/O2"],
         )
         build_seconds = time.perf_counter() - start
         files = sorted(p.name for p in Path(tmp).iterdir())
@@ -304,7 +308,11 @@ def custom_operator(decay: float = 0.5, check_in_new_process: bool = True) -> di
             sources=[str(source)],
             build_directory=str(build),
             is_python_module=False,
-            extra_cflags=["-O2"] if sys.platform != "win32" else ["/O2"],
+            # Keep the floating-point steps exactly as written. Without this,
+            # GCC may fuse `decay * acc + in[i]` into one FMA instruction, which
+            # rounds once instead of twice and no longer matches Python's loop
+            # bit for bit. MSVC does not fuse under its default /fp:precise.
+            extra_cflags=["-O2", "-ffp-contract=off"] if sys.platform != "win32" else ["/O2"],
         )
         build_seconds = time.perf_counter() - start
         library = next(p for p in build.iterdir() if p.suffix in (".so", ".pyd", ".dll", ".dylib"))

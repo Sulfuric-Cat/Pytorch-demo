@@ -144,6 +144,9 @@ def compile_and_load(hidden: int = 16, batch: int = 3) -> dict[str, Any]:
                 xb = torch.randn(rows, 8, device=device)
                 batches[f"batch {rows}"] = torch.allclose(compiled(xb), model(xb), atol=1e-5)
             same_folder = torch.allclose(from_folder(x), compiled(x))
+        # On Windows, torch 2.15's is_pt2_package returns False even for a
+        # valid package: it splits zip entry names on os.path.sep, a backslash
+        # there, while zip names always use "/".
         recognised = is_pt2_package(path)
         metadata = compiled.get_metadata()
         constants = compiled.get_constant_fqns()

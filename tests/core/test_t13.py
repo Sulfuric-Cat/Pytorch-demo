@@ -119,13 +119,13 @@ def test_mmap_and_map_location():
     out = topic.mmap_and_map_location(megabytes=1)
     assert out["values equal"] is True
     assert out["get_default_mmap_options() is MAP_PRIVATE"] is True
-    assert out["b[0] in the file after writing 42 through MAP_PRIVATE"] == 0.0
     assert out["mmap=True with a BytesIO"].startswith("ValueError")
     assert out["mmap options restored"] is True
-    assert torch.serialization.get_default_mmap_options() == mmap.MAP_PRIVATE
+    assert torch.serialization.get_default_mmap_options() == getattr(mmap, "MAP_PRIVATE", None)
     assert out["map_location=meta: w shape, device"] == ((2**18,), "meta")
     assert out["map_location=callable saw locations"] == ["cpu", "cpu"]
     if sys.platform != "win32":
+        assert out["b[0] in the file after writing 42 through MAP_PRIVATE"] == 0.0
         assert out["b[0] in the file after writing 7 through MAP_SHARED"] == 7.0
         assert out["zipfile.testzip() finds a bad CRC in"].endswith("data/1")
 

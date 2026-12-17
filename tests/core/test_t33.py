@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import torch
 
 from torch_tour.core import t33_export as topic
@@ -77,7 +79,9 @@ def test_decompositions_change_the_operator_set():
 def test_save_load_and_extra_files():
     out = topic.save_and_load(note="hello")
     assert out["extra file read back"] == "hello"
-    assert out["is_pt2_package"] and out["loaded equals original"]
+    assert out["loaded equals original"]
+    # torch 2.15's is_pt2_package is wrong on Windows (see the demo's comment).
+    assert out["is_pt2_package"] is (sys.platform != "win32")
     assert out["loaded works at another batch size"]
     assert any(name.endswith("extra/notes.txt") for name in out["is a zip file with these entries"])
 

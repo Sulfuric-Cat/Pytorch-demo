@@ -472,6 +472,19 @@ def future_basics(value: float = 41.0, delay: float = 0.05) -> dict[str, Any]:
     }
 
 
+def _wait_all_with_a_failure() -> str:
+    """wait_all over a finished future and a failed one: the error is raised."""
+    ok: torch.futures.Future = torch.futures.Future()
+    ok.set_result(0)
+    broken: torch.futures.Future = torch.futures.Future()
+    broken.set_exception(RuntimeError("one of them failed"))
+    try:
+        torch.futures.wait_all([ok, broken])
+    except RuntimeError as err:
+        return f"RuntimeError: {err}"
+    return "none"
+
+
 @demo("collect_all and wait_all")
 def future_groups(count: int = 3) -> dict[str, Any]:
     """Combine several futures into one, or wait for all of them at once."""
@@ -488,13 +501,13 @@ def future_groups(count: int = 3) -> dict[str, Any]:
     # wait_all blocks and returns the values. If any input failed, it raises
     # that error.
     values = torch.futures.wait_all(futures)
-    broken: torch.futures.Future = torch.futures.Future()
-    broken.set_exception(RuntimeError("one of them failed"))
-    try:
-        torch.futures.wait_all([futures[0], broken])
-        error = "none"
-    except RuntimeError as err:
-        error = f"RuntimeError: {err}"
+    if sys.platform == "win32":
+        # On native Windows, torch 2.15 ends the whole Python process here,
+        # without an exception (seen on GitHub's Windows runners; the test
+        # suite checks it in a subprocess). So this step only runs elsewhere.
+        error = "skipped on Windows: wait_all with a failed future ends the process"
+    else:
+        error = _wait_all_with_a_failure()
     return {
         "combined.done() after each set_result": progress,
         # The combined future holds the futures themselves, not their values.

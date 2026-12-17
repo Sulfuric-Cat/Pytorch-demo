@@ -118,6 +118,11 @@ def _rpc_worker(rank: int, world_size: int, port: int, threads: int = 4) -> Iter
         # another call occupies one; too few threads can then deadlock.
         num_worker_threads=threads,
         rpc_timeout=_RPC_TIMEOUT,
+        # Plain TCP only. By default TensorPipe also sets up its InfiniBand and
+        # shared-memory transports, and on a host with an InfiniBand device it
+        # cannot use (GitHub's Linux runners) init_rpc then fails in
+        # makeIbvAddress. For CPU tensors between local processes TCP is enough.
+        _transports=["uv"],
     )
     rpc.init_rpc(f"worker{rank}", rank=rank, world_size=world_size, rpc_backend_options=options)
     finished = False

@@ -6,6 +6,8 @@ from __future__ import annotations
 import inspect
 import multiprocessing
 import os
+import subprocess
+import sys
 
 import torch
 import torch.multiprocessing as mp
@@ -113,4 +115,24 @@ def test_future_groups():
     assert out["wait_all(futures)"] == [0, 10, 20, 30]
     assert out["sum chained with then()"] == 60
     assert out["collect_all(...).wait() returns"] == "Future"
-    assert out["wait_all with a failed future"].startswith("RuntimeError")
+    if sys.platform == "win32":
+        assert out["wait_all with a failed future"].startswith("skipped on Windows")
+    else:
+        assert out["wait_all with a failed future"].startswith("RuntimeError")
+
+
+def test_wait_all_with_a_failure_in_a_fresh_process():
+    # Run in a child process: on Windows the call ends the process, and the
+    # demo skips it there. This test keeps that claim checked.
+    code = (
+        "from torch_tour.core import t42_multiprocessing as t; "
+        "print(t._wait_all_with_a_failure(), flush=True)"
+    )
+    child = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=300
+    )
+    if sys.platform == "win32":
+        assert child.returncode != 0, child.stdout
+    else:
+        assert child.returncode == 0, child.stderr
+        assert child.stdout.strip() == "RuntimeError: one of them failed"

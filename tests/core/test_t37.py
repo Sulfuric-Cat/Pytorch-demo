@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 
 import pytest
 
@@ -36,7 +37,8 @@ def test_comparison_table_needs_no_compiler():
 def test_package_is_a_zip_with_a_shared_library_and_runs_any_declared_batch():
     out = topic.compile_and_load(hidden=8, batch=2)
     assert out["aoti_compile_and_package returned"] == "str ending in 'model.pt2'"
-    assert out["is_pt2_package"]
+    # torch 2.15's is_pt2_package is wrong on Windows (see core/33).
+    assert out["is_pt2_package"] is (sys.platform != "win32")
     assert all(out["output equals eager, per batch size"].values())
     assert out["loaded from the unzipped folder: same output"]
     kinds = {row["what"] for row in out["package entries"]}

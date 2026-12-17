@@ -567,6 +567,9 @@ def save_and_load(note: str = "trained on synthetic data") -> dict[str, Any]:
         # Asking for an extra file means passing its name with an empty value.
         extra = {"notes.txt": ""}
         loaded = torch.export.load(path, extra_files=extra)
+        # On Windows, torch 2.15's is_pt2_package returns False even for a
+        # valid package: it splits zip entry names on os.path.sep, a backslash
+        # there, while zip names always use "/".
         recognised = is_pt2_package(str(path))
     runnable = loaded.module()
     bigger = torch.randn(7, 4)

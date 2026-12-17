@@ -39,6 +39,10 @@ from torch_tour.registry import Api, Topic, demo
 
 SER = torch.serialization
 
+# Python's mmap module has no MAP_PRIVATE on Windows, and torch's default mmap
+# option there is None. Comparing against this works on both.
+_MAP_PRIVATE = getattr(mmap, "MAP_PRIVATE", None)
+
 TOPIC = Topic(
     id="core/13",
     title="Serialization and interop",
@@ -574,12 +578,13 @@ def mmap_and_map_location(megabytes: int = 32) -> dict[str, Any]:
 
         # The default MAP_PRIVATE is copy-on-write: edits stay in this process.
         out["get_default_mmap_options() is MAP_PRIVATE"] = (
-            SER.get_default_mmap_options() == mmap.MAP_PRIVATE
+            SER.get_default_mmap_options() == _MAP_PRIVATE
         )
-        lazy["b"][0] = 42.0
-        out["b[0] in the file after writing 42 through MAP_PRIVATE"] = float(
-            torch.load(path)["b"][0]
-        )
+        if _MAP_PRIVATE is not None:
+            lazy["b"][0] = 42.0
+            out["b[0] in the file after writing 42 through MAP_PRIVATE"] = float(
+                torch.load(path)["b"][0]
+            )
         del eager, lazy
 
         try:
@@ -602,7 +607,7 @@ def mmap_and_map_location(megabytes: int = 32) -> dict[str, Any]:
                 out["zipfile.testzip() finds a bad CRC in"] = archive.testzip()
         else:
             out["MAP_SHARED"] = "skipped: set_default_mmap_options is not supported on Windows"
-        out["mmap options restored"] = SER.get_default_mmap_options() == mmap.MAP_PRIVATE
+        out["mmap options restored"] = SER.get_default_mmap_options() == _MAP_PRIVATE
 
         # map_location: where each storage goes. "cpu" is the usual way to open
         # a GPU checkpoint on a machine without one.

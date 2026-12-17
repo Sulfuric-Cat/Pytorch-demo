@@ -384,7 +384,7 @@ Rows follow the order of the Reference API sidebar.
 | torch.distributed.fsdp.fully_shard | FSDP2: `fully_shard`, `FSDPModule`, `MixedPrecisionPolicy`, `OffloadPolicy` | stable | core/45 | Shown on gloo if it initializes on CPU; otherwise the reason is shown |
 | FullyShardedDataParallel | FSDP1 wrapper class | legacy | excluded | See Excluded: FSDP1 |
 | Generic Join Context Manager | `algorithms.Join`, `Joinable`, `JoinHook` | stable | core/44 | |
-| Torch Distributed Elastic | `torchrun`, agents, rendezvous | stable | core/44 | Single-node launch only |
+| Torch Distributed Elastic | `torchrun`, agents, rendezvous | stable | core/44 | Single-node launch only. Not on native Windows: in 2.15 its rendezvous stores require libuv, which the Windows build lacks |
 | Distributed Optimizers | `ZeroRedundancyOptimizer`, `PostLocalSGDOptimizer` | stable | core/44 | `DistributedOptimizer` belongs to RPC: core/47 |
 | DDP Communication Hooks | `default_hooks`, `powerSGD_hook`, `debugging_hooks` | stable | core/44 | |
 | Pipeline Parallelism | `pipelining.pipeline`, `PipelineStage`, schedules | alpha | core/46 | |

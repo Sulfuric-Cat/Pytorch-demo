@@ -25,6 +25,7 @@ def _isolate_torch_state(tmp_path, monkeypatch):
     threads = torch.get_num_threads()
     # Private, but torch has no public getter; importing torchrl changes it.
     validate = Distribution._validate_args
+    torchrl_loaded = "torchrl.modules" in sys.modules
     torch.manual_seed(0)
     yield
     leaked = []
@@ -37,7 +38,10 @@ def _isolate_torch_state(tmp_path, monkeypatch):
     if torch.tensor(1.0).device.type != "cpu":
         leaked.append("default device left on an accelerator")
         torch.set_default_device("cpu")
-    if Distribution._validate_args != validate:
+    # Importing torchrl for the first time switches validation off on purpose
+    # (its distributions need that), so a change from that import is not a leak.
+    first_torchrl_import = not torchrl_loaded and "torchrl.modules" in sys.modules
+    if Distribution._validate_args != validate and not first_torchrl_import:
         leaked.append(f"distribution validation default left at {Distribution._validate_args}")
         Distribution.set_default_validate_args(validate)
     if leaked:

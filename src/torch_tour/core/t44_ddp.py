@@ -45,7 +45,7 @@ from torch.utils.data import DataLoader, TensorDataset
 from torch.utils.data.distributed import DistributedSampler
 
 from torch_tour import data, parallel
-from torch_tour.env import pick_device
+from torch_tour.env import Unavailable, pick_device
 from torch_tour.registry import Api, Topic, demo
 
 _HOOKS = "torch.distributed.algorithms.ddp_comm_hooks"
@@ -948,6 +948,16 @@ def torchrun_launch(nproc: int = 2, fail_first_attempt: bool = False) -> dict[st
     With `fail_first_attempt` rank 1 exits with an error once; `--max-restarts 1`
     lets the agent stop all workers and start the whole group again.
     """
+    if sys.platform == "win32":
+        # Both built-in rendezvous backends (c10d and static) create their
+        # TCPStore with the default use_libuv=True and do not read USE_LIBUV,
+        # while torch's Windows build has no libuv. So torchrun cannot start
+        # workers on native Windows with this release.
+        raise Unavailable(
+            "torchrun cannot rendezvous on native Windows in torch 2.15: its stores ask "
+            "for libuv, which the Windows build does not include.",
+            "Use WSL, or start workers with torch.multiprocessing as the other demos do.",
+        )
     with tempfile.TemporaryDirectory() as tmp:
         script = Path(tmp) / "train.py"
         script.write_text(TORCHRUN_SCRIPT, encoding="utf-8")
@@ -968,11 +978,8 @@ def torchrun_launch(nproc: int = 2, fail_first_attempt: bool = False) -> dict[st
             tmp,
             "fail-once" if fail_first_attempt else "run",
         ]
-        # torch's Windows build has no libuv, which torchrun's rendezvous store
-        # asks for by default; USE_LIBUV=0 is the switch its error message names.
-        env = {**os.environ, "USE_LIBUV": "0"} if sys.platform == "win32" else None
         process = subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env
+            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
         )
         try:
             output, _ = process.communicate(timeout=_TIMEOUT)

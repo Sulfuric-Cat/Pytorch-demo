@@ -7,7 +7,7 @@ A study app for PyTorch 2.15 and its official libraries. Each topic shows workin
 - **Part 1, Core**: the `torch` package.
 - **Part 2, Ecosystem**: torchvision, torchaudio, torchcodec, torchdata, torchao, tensordict, TorchRL, torchrec, ExecuTorch, Captum, Opacus.
 
-**Status: phase 2 of 3.** All 50 core topics (Part 1, the `torch` package) are built and tested. The 67 ecosystem topics (Part 2) are planned in [docs/coverage.md](docs/coverage.md) and come next.
+**Status:** all 117 topics are built: 50 for the `torch` package (Part 1) and 67 for the ecosystem libraries (Part 2). Each was tested on its own; see [docs/coverage.md](docs/coverage.md) for what each covers and what it skips.
 
 ## Setup
 

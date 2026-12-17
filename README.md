@@ -108,6 +108,80 @@ Training topics log to TensorBoard under `runs/`:
 uv run tensorboard --logdir runs
 ```
 
+## Run it in Google Colab
+
+You can run the project in the Colab web app at <https://colab.research.google.com> without installing anything locally. These steps have not been tested on Colab yet; please treat them as a starting point.
+
+### 1. Create a notebook and pick a runtime
+
+1. Open <https://colab.research.google.com> and choose **File → New notebook in Drive**.
+2. Choose **Runtime → Change runtime type**.
+   - **CPU** is enough for almost every topic.
+   - **T4 GPU** (or any GPU) lets the CUDA-only demos run. Those were never run during development, which had no GPU.
+
+### 2. Install the project (first code cell)
+
+Paste this into the first cell and run it with **Shift+Enter**:
+
+```python
+!pip install -q uv
+!git clone https://github.com/Sulfuric-Cat/pytorch-demo
+%cd pytorch-demo
+!uv sync --extra cpu --extra all
+```
+
+- On a GPU runtime, use `--extra cuda` instead of `--extra cpu`.
+- This builds the project's own environment in `pytorch-demo/.venv`, with the pinned versions. It leaves Colab's preinstalled PyTorch alone.
+- uv downloads Python 3.13 itself if the runtime has a different version.
+- Expect a few GB of downloads with `--extra all`. To install less, name only the libraries you want, for example `--extra cpu --extra vision --extra captum`.
+
+### 3. Start the GUI (second code cell)
+
+The notebooks run in marimo, which is its own web server. Colab can open a port of the runtime in a new browser tab:
+
+```python
+import subprocess
+from google.colab import output
+
+PASSWORD = "choose-a-password"
+server = subprocess.Popen(
+    ["uv", "run", "--no-sync", "marimo", "run", "notebooks",
+     "--headless", "--port", "2718", "--token-password", PASSWORD],
+)
+output.serve_kernel_port_as_window(2718, path=f"/?access_token={PASSWORD}")
+```
+
+- Click the link the cell prints. The home page opens in a new tab and links to every topic.
+- Without the password in the link, marimo shows a login page; type the password there.
+- To study with the code cells editable, replace `"run"` with `"edit"`. Edit mode needs websockets through Colab's proxy and may not work there. If it does not, use `run`.
+- To stop the server, run `server.terminate()` in a new cell.
+
+### 4. Or call the topics directly, without the GUI
+
+Every topic is a module of plain functions, so a Colab cell can call them and show the results.
+
+1. Install into Colab's own Python instead of a separate environment:
+   ```python
+   !git clone https://github.com/Sulfuric-Cat/pytorch-demo
+   %cd pytorch-demo
+   !pip install -e ".[vision]"
+   ```
+   This replaces Colab's PyTorch with 2.15.0 from PyPI (the CUDA 13.2 build).
+2. Choose **Runtime → Restart session**, so the new PyTorch is the one that loads.
+3. In a new cell:
+   ```python
+   from torch_tour.core import t01_tensor_creation as topic
+   topic.promotion_matrix()["scalars"]
+   ```
+   The helpers in `torch_tour.viz` return matplotlib figures; put one on the last line of a cell to display it.
+
+### Things to know on Colab
+
+- **Sessions are temporary.** When the runtime disconnects or resets, the install, downloaded datasets and weights, and TensorBoard logs under `runs/` are gone. Run the cells again.
+- **GPU drivers.** The CUDA builds need a recent NVIDIA driver. If Colab's driver is older, PyTorch reports no CUDA and every demo falls back to CPU, showing why instead of crashing.
+- **Python version.** The project needs Python 3.12 or 3.13. The uv route in steps 2–3 takes care of this. The pip route in step 4 only works if Colab's own Python is one of those versions.
+- **Optional tools are present.** Colab images usually include FFmpeg and a C++ compiler, so the torchcodec, `torch.compile` and C++ extension demos can run.
+
 ## How it is organised
 
 ```

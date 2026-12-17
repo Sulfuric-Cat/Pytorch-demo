@@ -17,32 +17,33 @@ dependencies = [
     "tabulate>=0.9",
 ]
 
-# One concern per extra, so any one can be installed alone:
-#   uv sync --extra cpu --extra vision
+# One concern per extra. Pick one torch build (cpu or cuda) and add what you need:
+#   uv sync --extra cpu --extra captum
 [project.optional-dependencies]
 # --- which torch build (mutually exclusive, see [tool.uv] conflicts) ---------
-# Each of these really only selects torch. The other lines never install
-# anything (their marker is always false): uv only lets [tool.uv.sources] route
-# a package to an index "when extra X is active" if the package is named in
-# extra X. Listing them here is what makes `--extra cpu --extra vision` fetch
-# the +cpu build of torchvision.
+# Each one installs torch plus the six libraries that ship separate CPU and
+# CUDA builds, so that all of them come from the same index. uv only routes a
+# package to an index "when extra X is active" if extra X lists that package
+# outright (this is the pattern of uv's PyTorch guide). The price: with
+# `--extra cpu` or `--extra cuda` these six are always installed. Every other
+# library is still its own extra. torchrec and fbgemm-gpu have Linux wheels only.
 cpu = [
     "torch==2.15.0",
-    "torchvision==0.29.2; python_version < '0'",
-    "torchaudio==2.11.1; python_version < '0'",
-    "torchcodec==1.0.0; python_version < '0'",
-    "executorch==1.6.0; python_version < '0'",
-    "torchrec==1.10.0; python_version < '0'",
-    "fbgemm-gpu==1.10.0; python_version < '0'",
+    "torchvision==0.29.2",
+    "torchaudio==2.11.1",
+    "torchcodec==1.0.0",
+    "executorch==1.6.0",
+    "torchrec==1.10.0; sys_platform == 'linux'",
+    "fbgemm-gpu==1.10.0; sys_platform == 'linux'",
 ]
 cuda = [
     "torch==2.15.0",
-    "torchvision==0.29.2; python_version < '0'",
-    "torchaudio==2.11.1; python_version < '0'",
-    "torchcodec==1.0.0; python_version < '0'",
-    "executorch==1.6.0; python_version < '0'",
-    "torchrec==1.10.0; python_version < '0'",
-    "fbgemm-gpu==1.10.0; python_version < '0'",
+    "torchvision==0.29.2",
+    "torchaudio==2.11.1",
+    "torchcodec==1.0.0",
+    "executorch==1.6.0",
+    "torchrec==1.10.0; sys_platform == 'linux'",
+    "fbgemm-gpu==1.10.0; sys_platform == 'linux'",
 ]
 # --- ecosystem libraries ----------------------------------------------------
 vision = ["torchvision==0.29.2"]
@@ -98,11 +99,6 @@ name = "pytorch-cu132"
 url = "https://download.pytorch.org/whl/cu132"
 explicit = true
 
-# After editing this file, regenerate the lock from scratch:
-#   rm uv.lock && uv lock
-# A plain `uv lock` on top of the old lockfile (uv 0.11.32) drops the +cpu and
-# +cu132 variants routed through the cpu/cuda extras below, without any error.
-#
 # With neither extra, packages come from PyPI: a CUDA 13.2 build on Linux and
 # a CPU build on Windows and macOS. The cu132 index has no macOS wheels, hence
 # the marker.

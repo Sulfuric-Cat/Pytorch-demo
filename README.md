@@ -39,22 +39,24 @@ On Windows, `all` leaves out torchrec: its backend, fbgemm-gpu, only ships Linux
 
 ### Choosing what to install
 
-Every library has its own extra, so any one can be installed alone:
+Pick one torch build, `cpu` or `cuda`, then add the extras you want:
 
 ```bash
-uv sync --extra cpu --extra vision --extra captum
+uv sync --extra cpu --extra captum --extra opacus
 ```
+
+The build extras also install the six libraries that ship separate CPU and CUDA builds: torchvision, torchaudio, torchcodec, ExecuTorch, and on Linux torchrec with fbgemm-gpu. Bundling them is how uv can pick the matching build of each. The other libraries (torchao, torchdata, tensordict, TorchRL, Captum, Opacus) are separate extras.
 
 | Extra | Installs |
 |---|---|
-| `cpu` | CPU build of torch from `download.pytorch.org/whl/cpu` |
-| `cuda` | CUDA 13.2 build of torch from `download.pytorch.org/whl/cu132` (Linux and Windows) |
+| `cpu` | CPU builds of torch and of the six libraries above, from `download.pytorch.org/whl/cpu` |
+| `cuda` | CUDA 13.2 builds of the same, from `download.pytorch.org/whl/cu132` (Linux and Windows) |
 | `vision`, `audio`, `codec`, `data`, `ao`, `tensordict`, `rl`, `rec`, `executorch`, `captum`, `opacus` | one ecosystem library each |
 | `onnx` | onnx, onnxscript and onnxruntime for the ONNX export topic |
 | `cpp` | the ninja build tool for the C++ extension topic (a compiler is still needed) |
 | `all` | every extra above except `cpu` and `cuda` |
 
-With neither `cpu` nor `cuda`, torch comes from PyPI: a CUDA build on Linux, a CPU build on Windows and macOS.
+With neither `cpu` nor `cuda`, everything comes from PyPI (a CUDA build of torch on Linux, a CPU build on Windows and macOS), and then every library is its own extra, e.g. `uv sync --extra vision`.
 
 The `gui` (marimo) and `dev` (pytest, ruff) dependency groups are installed by default. To leave them out: `uv sync --extra cpu --no-default-groups`.
 
@@ -71,16 +73,6 @@ Nothing below is required. A demo that needs a missing tool shows the reason and
 | NVIDIA GPU and driver | everything marked "CUDA only" | | |
 
 Triton has no Windows wheels, so compiled GPU kernels (`torch.compile` on CUDA) are not officially supported on native Windows.
-
-### Changing dependencies
-
-After editing `pyproject.toml`, regenerate the lockfile from scratch rather than with a plain `uv lock`:
-
-```bash
-rm uv.lock && uv lock
-```
-
-With uv 0.11.32, re-locking on top of the existing lockfile silently drops the `+cpu` and `+cu132` builds that the `cpu` and `cuda` extras select. Check afterwards that `uv export --extra cpu --extra vision` lists `torchvision==...+cpu`.
 
 ## Launch the GUI
 
@@ -133,7 +125,7 @@ Paste this into the first cell and run it with **Shift+Enter**:
 - On a GPU runtime, use `--extra cuda` instead of `--extra cpu`.
 - This builds the project's own environment in `pytorch-demo/.venv`, with the pinned versions. It leaves Colab's preinstalled PyTorch alone.
 - uv downloads Python 3.13 itself if the runtime has a different version.
-- Expect a few GB of downloads with `--extra all`. To install less, name only the libraries you want, for example `--extra cpu --extra vision --extra captum`.
+- Expect a few GB of downloads with `--extra all`. To install less, name only the extras you want, for example `--extra cpu --extra captum` (the build extra already brings torchvision, torchaudio, torchcodec, ExecuTorch and torchrec).
 
 ### 3. Start the GUI (second code cell)
 
@@ -145,8 +137,19 @@ from google.colab import output
 
 PASSWORD = "choose-a-password"
 server = subprocess.Popen(
-    ["uv", "run", "--no-sync", "marimo", "run", "notebooks",
-     "--headless", "--port", "2718", "--token-password", PASSWORD],
+    [
+        "uv",
+        "run",
+        "--no-sync",
+        "marimo",
+        "run",
+        "notebooks",
+        "--headless",
+        "--port",
+        "2718",
+        "--token-password",
+        PASSWORD,
+    ],
 )
 output.serve_kernel_port_as_window(2718, path=f"/?access_token={PASSWORD}")
 ```
@@ -171,6 +174,7 @@ Every topic is a module of plain functions, so a Colab cell can call them and sh
 3. In a new cell:
    ```python
    from torch_tour.core import t01_tensor_creation as topic
+
    topic.promotion_matrix()["scalars"]
    ```
    The helpers in `torch_tour.viz` return matplotlib figures; put one on the last line of a cell to display it.

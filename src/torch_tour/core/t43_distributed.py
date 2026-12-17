@@ -123,6 +123,11 @@ TOPIC = Topic(
 # Upper bound for one launch. It only matters when something is broken: a
 # healthy launch of two workers takes one to two seconds, mostly importing torch.
 _TIMEOUT = 90.0
+# TCPStore defaults to a libuv-based server, which torch's Windows build does
+# not include ("use_libuv was requested but PyTorch was built without libuv
+# support"). The store init_process_group makes works there; one built
+# directly needs use_libuv=False.
+_LIBUV = sys.platform != "win32"
 
 
 def _attempt(call: Any) -> Any:
@@ -230,7 +235,7 @@ def initialization_worker(
     else:
         # An explicit store: the caller owns the rendezvous. `store` and
         # `init_method` are mutually exclusive.
-        store = dist.TCPStore("127.0.0.1", port, world_size, rank == 0, limit)
+        store = dist.TCPStore("127.0.0.1", port, world_size, rank == 0, limit, use_libuv=_LIBUV)
         dist.init_process_group(
             "gloo", store=store, rank=rank, world_size=world_size, timeout=limit
         )
@@ -706,7 +711,13 @@ def key_value_stores(file_store_waits: bool = False) -> list[dict[str, Any]]:
             # A server and clients over TCP. Port 0 asks for a free port, which
             # `.port` then reports; 127.0.0.1 avoids resolving "localhost".
             "TCPStore": dist.TCPStore(
-                "127.0.0.1", 0, None, True, timedelta(seconds=20), wait_for_workers=False
+                "127.0.0.1",
+                0,
+                None,
+                True,
+                timedelta(seconds=20),
+                wait_for_workers=False,
+                use_libuv=_LIBUV,
             ),
         }
         names = list(stores)
@@ -770,7 +781,9 @@ def key_value_stores(file_store_waits: bool = False) -> list[dict[str, Any]]:
             kind = f"{type(err).__name__}, a RuntimeError: {isinstance(err, RuntimeError)}"
         rows["TCPStore timeout raises"] = {"operation": "a timeout raises", "TCPStore": kind}
         # A second TCPStore object is a client of the first one's server.
-        client = dist.TCPStore("127.0.0.1", tcp.port, None, False, timedelta(seconds=20))
+        client = dist.TCPStore(
+            "127.0.0.1", tcp.port, None, False, timedelta(seconds=20), use_libuv=_LIBUV
+        )
         record("TCPStore", "a client store reads n", lambda: client.get("n"))
         # PrefixStore namespaces keys, so several groups can share one store.
         dist.PrefixStore("job1", tcp).set("x", "1")

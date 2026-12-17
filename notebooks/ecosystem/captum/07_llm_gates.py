@@ -105,8 +105,10 @@ def _(
         topic.template_attribution,
         _out,
         note=(
-            "The city decides the food, the name never does. With the empty-string baseline the "
-            "city's score shrinks: the model still guesses well from a sentence with a hole."
+            "The city decides the food, the name never does: the name scores zero with either "
+            "baseline. The city's score depends on the baseline. The empty string asks what a "
+            "sentence with a hole would predict, which this model never saw, so how much credit "
+            "the city keeps then depends on how training went (anything from none to all of it)."
         ),
     )
 
@@ -154,9 +156,11 @@ def _(Unavailable, gui, mo, tk_city, tk_name, topic, viz):
         topic.token_attribution,
         _out,
         note=(
-            "Removing one character rarely changes the answer (the rest of the word still names "
-            "the city), so single-token ablation is nearly blind here; the last characters "
-            "('ate') dominate because they say a food comes next."
+            "Ablation replaces one character at a time and gives the name's characters no "
+            "credit: the answer never depends on the name. Integrated gradients gives them "
+            "credit anyway, because its gradients along the path from the baseline are not zero "
+            "even where the end result does not change. How the credit spreads over the city's "
+            "characters depends on this small model's training."
         ),
     )
 

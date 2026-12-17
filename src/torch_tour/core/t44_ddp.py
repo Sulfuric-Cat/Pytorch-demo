@@ -968,8 +968,11 @@ def torchrun_launch(nproc: int = 2, fail_first_attempt: bool = False) -> dict[st
             tmp,
             "fail-once" if fail_first_attempt else "run",
         ]
+        # torch's Windows build has no libuv, which torchrun's rendezvous store
+        # asks for by default; USE_LIBUV=0 is the switch its error message names.
+        env = {**os.environ, "USE_LIBUV": "0"} if sys.platform == "win32" else None
         process = subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+            command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env
         )
         try:
             output, _ = process.communicate(timeout=_TIMEOUT)

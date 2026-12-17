@@ -45,10 +45,15 @@ def test_the_city_decides_the_answer_not_the_name():
     assert plt.get_fignums() == before
 
 
-def test_empty_baselines_weaken_the_city_and_one_pass_matches():
+def test_the_name_gets_no_credit_with_either_baseline_and_one_pass_matches():
+    # How much credit the city keeps with the empty baseline depends on the
+    # trained model (it varies with the seed and the platform), so only the
+    # claims that hold for every trained model are checked.
     realistic = topic.template_attribution(baseline="other names and cities")
     empty = topic.template_attribution(baseline="empty string")
-    assert empty["seq_attr"]["tokyo"] < realistic["seq_attr"]["tokyo"] / 3
+    for out in (realistic, empty):
+        assert abs(out["seq_attr"]["bob"]) < 1e-3
+    assert realistic["seq_attr"]["tokyo"] > 1.0
     # A GRU has no cache: token-by-token and one-pass forward agree.
     assert empty["one-pass seq_attr (trial 1)"] == pytest.approx(
         list(empty["seq_attr"].values()), abs=1e-4
@@ -61,10 +66,11 @@ def test_lime_gives_no_token_attribution():
     assert out["token_attr"] is None and out["token figure"] is None
 
 
-def test_character_attribution_favours_the_city_over_the_name():
+def test_ablation_gives_the_name_no_credit_but_gradients_do():
     out = topic.token_attribution()
-    for parts in out["|attribution| by part"].values():
-        assert parts["city characters"] > parts["name characters"]
+    parts = out["|attribution| by part"]
+    assert parts["FeatureAblation"]["name characters"] < 1e-2
+    assert parts["LayerIntegratedGradients"]["name characters"] > 0.1
     assert out["is an InterpretableInput"] is True
     assert len(out["input tokens"]) == len("chen went to lima and ate")
 

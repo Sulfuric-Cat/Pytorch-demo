@@ -6,6 +6,8 @@ checks share a few module-scoped launches instead of one per assertion.
 
 from __future__ import annotations
 
+import sys
+
 import pytest
 import torch
 
@@ -90,8 +92,13 @@ def test_point_to_point_delivers_to_the_named_rank():
     assert ring["rank 2"].startswith("[1.0, 1.0]")
     assert _row(rows, "send / recv (tag=7)", "experiment")["rank 1"].endswith("from rank 0")
     assert _row(rows, "handle type", "experiment")["rank 0"] == "Work"
-    # gloo cannot send to the sending rank itself.
-    assert "RuntimeError" in _row(rows, "isend(dst=own rank)", "experiment")["rank 0"]
+    # gloo cannot send to the sending rank itself: an error on Linux; on
+    # Windows the worker crashed with an access violation (0xC0000005).
+    to_self = _row(rows, "isend(dst=own rank), alone in a 1-rank job", "experiment")["rank 0"]
+    if sys.platform == "win32":
+        assert to_self != "worked"
+    else:
+        assert "RuntimeError" in to_self
 
 
 def test_group_of_first_and_last_rank():
@@ -117,7 +124,12 @@ def test_object_collectives():
 
 def test_stores_agree_except_where_the_demo_says():
     rows = {row["operation"]: row for row in topic.key_value_stores()}
-    for name in ("HashStore", "FileStore", "TCPStore"):
+    names = (
+        ("FileStore", "TCPStore")
+        if sys.platform == "win32"
+        else ("HashStore", "FileStore", "TCPStore")
+    )
+    for name in names:
         assert rows['add("n", 5); add("n", 2)'][name] == "(5, 7)"
         # A failed compare_set leaves and returns the old value.
         assert rows['compare_set("k", "other", "v2")'][name] == "b'v1'"

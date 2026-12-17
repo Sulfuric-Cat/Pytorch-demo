@@ -154,8 +154,10 @@ def formats() -> dict[str, Any]:
             specific = decoder(blob)
             generic = dec.decode_image(blob)
             meta = dec.get_image_metadata(blob)
-        except RuntimeError as err:
-            # The real reason, e.g. a torchcodec build without libavif.
+        except (RuntimeError, ImportError) as err:
+            # The real reason: a torchcodec build without libavif raises
+            # RuntimeError; libheif, which torchcodec does not bundle (it is
+            # LGPL), raises ImportError when it is not installed.
             rows.append({"format": name, "decoder": decoder.__name__, "error": _error(err)})
             continue
         decoded[name] = specific

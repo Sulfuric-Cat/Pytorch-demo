@@ -111,7 +111,9 @@ def load_and_run(batch: int = 4) -> dict[str, Any]:
     # One Runtime per process: it owns the operator and backend registries.
     rt = runtime.Runtime.get()
     registry = rt.operator_registry
-    with tempfile.TemporaryDirectory() as folder:
+    # ignore_cleanup_errors: on Windows the runtime may keep the file mapped a
+    # little longer than its Python objects live; a leftover temp file is fine.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         path = Path(folder) / "classifier.pte"
         path.write_bytes(data)
         # A path, bytes or a file object all work.
@@ -127,9 +129,10 @@ def load_and_run(batch: int = 4) -> dict[str, Any]:
             # and after (Method.metadata).
             "Method.metadata.name()": method.metadata.name(),
         }
-        # Release the program before the folder is deleted: on Windows an
-        # open file cannot be removed.
-        del method, program
+        meta_facts = method_meta_dict(meta)
+        # Release the program and everything that points into it before the
+        # folder is deleted: on Windows an open file cannot be removed.
+        del meta, method, program
     with torch.no_grad():
         expected = model(x)
     facts |= {
@@ -140,7 +143,7 @@ def load_and_run(batch: int = 4) -> dict[str, Any]:
         "a few of them": sorted(registry.operator_names)[:6],
         "Verification levels": list(runtime.Verification.__members__),
     }
-    return {"MethodMeta": method_meta_dict(meta), "facts": facts}
+    return {"MethodMeta": meta_facts, "facts": facts}
 
 
 def method_meta_dict(meta: Any) -> dict[str, Any]:

@@ -956,11 +956,11 @@ def torchrun_launch(nproc: int = 2, fail_first_attempt: bool = False) -> dict[st
             "-m",
             "torch.distributed.run",
             f"--nproc-per-node={nproc}",
-            # The c10d rendezvous with port 0 lets the agent pick a free port.
-            # The default (static rendezvous, port 29500) collides as soon as
-            # two jobs run on one machine.
+            # The c10d rendezvous on a port that is free right now. The default
+            # (static rendezvous, port 29500) collides as soon as two jobs run
+            # on one machine.
             "--rdzv-backend=c10d",
-            "--rdzv-endpoint=127.0.0.1:0",
+            f"--rdzv-endpoint=127.0.0.1:{parallel.free_port()}",
             "--max-restarts=1",
             # Keep the agent's log and error files inside the temporary folder.
             f"--log-dir={Path(tmp) / 'logs'}",
@@ -986,7 +986,14 @@ def torchrun_launch(nproc: int = 2, fail_first_attempt: bool = False) -> dict[st
         files = sorted(Path(tmp).glob("rank*_attempt*.json"))
         workers = [json.loads(file.read_text()) for file in files]
     if process.returncode != 0:
-        raise RuntimeError(f"torchrun exited with code {process.returncode}:\n{output[-1500:]}")
+        # The agent's traceback can be long; keep every line naming an error
+        # (the inner cause comes first) plus the end of the output.
+        errors = [line for line in output.splitlines() if "Error" in line]
+        raise RuntimeError(
+            f"torchrun exited with code {process.returncode}:\n"
+            + "\n".join(errors[:20])
+            + f"\n...\n{output[-1500:]}"
+        )
     shown = ("RANK", "LOCAL_RANK", "WORLD_SIZE", "LOCAL_WORLD_SIZE", "MASTER_ADDR", "MASTER_PORT")
     extra = ("TORCHELASTIC_RESTART_COUNT", "TORCHELASTIC_MAX_RESTARTS", "TORCHELASTIC_RUN_ID")
     return {

@@ -548,13 +548,13 @@ def point_to_point_worker(rank: int, world_size: int) -> dict[str, Any]:
     future.wait()
     out["get_future()"] = f"{type(future).__module__}.{type(future).__name__}, done={future.done()}"
 
-    # --- sending to yourself is not something gloo can do ---
-    def to_self() -> str:
-        dist.isend(torch.ones(1), dst=rank).wait()
-        return "worked"
-
-    out["isend(dst=own rank)"] = _attempt(to_self)
     return out
+
+
+def send_to_self_worker(rank: int, world_size: int) -> str:
+    """Try an isend to this worker's own rank."""
+    dist.isend(torch.ones(1), dst=rank).wait()
+    return "worked"
 
 
 @demo("Point-to-point messages and async handles", slow=True, fast={"world_size": 2})
@@ -564,7 +564,25 @@ def point_to_point(world_size: int = 2) -> list[dict[str, Any]]:
     # The launcher's timeout matters most here: a recv whose matching send never
     # happens blocks forever, and only the parent can end that.
     per_rank = parallel.launch(point_to_point_worker, world_size, timeout=_TIMEOUT)
-    return _by_rank(per_rank, label="experiment")
+    rows = _by_rank(per_rank, label="experiment")
+    # Sending to yourself is not something gloo supports. It runs in its own
+    # one-rank job because the failure is platform dependent: an error on
+    # Linux, and on Windows the worker process may crash outright.
+    try:
+        outcome = str(parallel.launch(send_to_self_worker, 1, timeout=_TIMEOUT)[0])
+    except parallel.WorkerError as err:
+        outcome = _first_error_line(str(err))
+    rows.append({"experiment": "isend(dst=own rank), alone in a 1-rank job", "rank 0": outcome})
+    return rows
+
+
+def _first_error_line(report: str) -> str:
+    """The most telling line of a WorkerError: the exception, or the exit code."""
+    lines = [line.strip() for line in report.splitlines() if line.strip()]
+    for line in reversed(lines):
+        if "Error" in line.split(":")[0] or line.startswith("exited with code"):
+            return line[:200]
+    return lines[-1][:200] if lines else report
 
 
 # ---------------------------------------------------------------------------
@@ -677,9 +695,12 @@ def key_value_stores(file_store_waits: bool = False) -> list[dict[str, Any]]:
         rows.setdefault(op, {"operation": op})[store_name] = str(_attempt(call))
 
     with tempfile.TemporaryDirectory() as tmp:
-        stores: dict[str, dist.Store] = {
-            # In-process only: a dict behind a mutex, handy for tests.
-            "HashStore": dist.HashStore(),
+        stores: dict[str, dist.Store] = {}
+        # In-process only: a dict behind a mutex, handy for tests. The Windows
+        # build of torch does not include it.
+        if hasattr(dist, "HashStore"):
+            stores["HashStore"] = dist.HashStore()
+        stores |= {
             # A file with fcntl locking: any process that sees the file can join.
             "FileStore": dist.FileStore(str(Path(tmp) / "store"), 1),
             # A server and clients over TCP. Port 0 asks for a free port, which

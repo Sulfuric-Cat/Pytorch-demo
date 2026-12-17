@@ -376,7 +376,7 @@ def checkpointing(items: int = 10, seed: int = 0) -> dict[str, Any]:
         buffer.update_priority(torch.arange(items), torch.arange(1, items + 1).float())
         buffer.dumps(root / "checkpoint")
         files = sorted(
-            str(p.relative_to(root / "checkpoint")) for p in (root / "checkpoint").rglob("*")
+            p.relative_to(root / "checkpoint").as_posix() for p in (root / "checkpoint").rglob("*")
         )
         # The restored buffer needs its own scratch folder: two memmap
         # storages must not share files.

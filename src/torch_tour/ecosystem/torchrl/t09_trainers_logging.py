@@ -118,6 +118,14 @@ TOPIC = Topic(
 )
 
 
+def _close_csv_files(logger: Any) -> None:
+    """CSVLogger keeps one open file per scalar and closes them only when it is
+    garbage collected. Windows cannot delete an open file, so close them before
+    the temporary folder is removed."""
+    for handle in logger.experiment.files.values():
+        handle.close()
+
+
 def _read_csv_scalars(folder: Path) -> dict[str, list[tuple[float, float]]]:
     """CSVLogger writes one file per scalar: rows of `step,value`."""
     out = {}
@@ -214,8 +222,11 @@ def trainer_with_hooks(
             "post_steps", lambda: (egreedy.step(100), epsilons.append(float(egreedy.eps)))
         )
         trainer.train()
+        _close_csv_files(logger)
         scalars = _read_csv_scalars(Path(folder))
-        files = sorted(str(p.relative_to(folder)) for p in Path(folder).rglob("*") if p.is_file())
+        files = sorted(
+            p.relative_to(folder).as_posix() for p in Path(folder).rglob("*") if p.is_file()
+        )
     return {
         "logged scalars": scalars,
         "files the CSVLogger wrote": files,
@@ -251,8 +262,9 @@ def logging_backends(steps: int = 20, seed: int = 0) -> dict[str, Any]:
                 logger.log_scalar("random_walk", value, step=step)
         csv_logger.log_hparams({"lr": 1e-3, "gamma": 0.99})
         board.experiment.flush()
+        _close_csv_files(csv_logger)
         csv_files = sorted(
-            str(p.relative_to(folder)) for p in Path(folder).rglob("*") if p.is_file()
+            p.relative_to(folder).as_posix() for p in Path(folder).rglob("*") if p.is_file()
         )
         read_back = _read_csv_scalars(Path(folder))["random_walk"]
     return {

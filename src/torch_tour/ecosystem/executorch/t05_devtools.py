@@ -29,6 +29,7 @@ import torch
 from torch import nn
 
 from torch_tour.ecosystem.executorch.t01_export import import_quietly
+from torch_tour.env import Unavailable
 from torch_tour.registry import Api, Topic, demo
 
 exir = import_quietly("executorch.exir")
@@ -177,6 +178,13 @@ def _profile(xnn: bool, runs: int, debug: bool) -> tuple[Any, Any]:
     for _ in range(runs):
         method.execute([x])
     program.write_etdump_result_to_file(str(etdump), str(debug_file))
+    if not etdump.exists():
+        # The call returns without error but writes nothing when the runtime
+        # was built without event tracing (seen with the Windows wheel).
+        raise Unavailable(
+            "This executorch runtime wrote no ETDump file, so it records no events here.",
+            "The Linux wheel includes it.",
+        )
     record_path = Path(folder) / "etrecord.bin"
     record.save(str(record_path))
     with warnings.catch_warnings():

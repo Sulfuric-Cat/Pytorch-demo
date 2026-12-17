@@ -200,9 +200,10 @@ def _not_windows() -> Capability:
 def _compiler() -> Capability:
     """A C++ compiler on PATH. torch.compile's CPU backend, AOTInductor and
     cpp_extension all shell out to one."""
-    # On Windows inductor wants MSVC's cl.exe, which is only on PATH inside a
-    # "Developer PowerShell" or after running vcvars64.bat.
-    candidates = ["cl", "clang-cl"] if sys.platform == "win32" else ["g++", "clang++", "c++"]
+    # On Windows torch wants MSVC's cl.exe, which is only on PATH inside a
+    # "Developer PowerShell" or after running vcvars64.bat. clang-cl alone does
+    # not count: cpp_extension looks for cl specifically (`where cl`).
+    candidates = ["cl"] if sys.platform == "win32" else ["g++", "clang++", "c++"]
     override = os.environ.get("CXX")
     if override:
         candidates.insert(0, override)

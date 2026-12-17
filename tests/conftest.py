@@ -9,6 +9,8 @@ import pytest
 import torch
 from torch.distributions import Distribution
 
+from torch_tour.env import Unavailable
+
 # Must be set before matplotlib is first imported anywhere.
 os.environ.setdefault("MPLBACKEND", "Agg")
 
@@ -49,3 +51,14 @@ def pytest_runtest_logreport(report):
     if os.environ.get("CI") and report.failed:
         print(f"\n--- FAILED {report.nodeid} ({report.when}) ---", file=sys.stderr)
         print(report.longreprtext, file=sys.stderr, flush=True)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item):
+    """A demo that raises Unavailable (a missing library, a build without a
+    feature) skips the test with its reason, as the GUI shows the reason
+    instead of failing. Tests that expect Unavailable catch it themselves."""
+    try:
+        return (yield)
+    except Unavailable as err:
+        pytest.skip(f"unavailable here: {err}")

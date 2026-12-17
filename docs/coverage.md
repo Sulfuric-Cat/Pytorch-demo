@@ -681,7 +681,26 @@ At the end of Phase 2 the core topics declare **1,806 of the 2,797** distinct do
 
 Known real gaps, not yet demonstrated: the `torch.accelerator.random` functions (new in 2.15), `torch.hash_tensor`, `torch.export.pt2_archive`, and `torch.numa.binding`.
 
-Run `uv run python tools/audit_api.py --gaps torch` for the full list.
+Run `uv run --no-sync python tools/audit_api.py --gaps torch` for the full list.
+
+## Ecosystem libraries
+
+At the end of Phase 3, counted the same way against each library's own inventory:
+
+| Library | Documented | Declared | Share | What the undeclared objects are |
+|---|---|---|---|---|
+| torchvision | 504 | 324 | 64% | 133 per-model `*_Weights` enums (torchvision/04 shows the pattern and the registry API on a few models), 43 legacy v1 `transforms` classes (see Excluded), and the image and video backend getters and setters |
+| torchaudio | 189 | 172 | 91% | CTC decoders (flashlight-text has no Python 3.13 wheels; the CUDA one needs a GPU) and helper classes nested in pipeline bundles |
+| torchao | 65 | 51 | 78% | Older QAT quantizer classes (torchao/02 shows the `QATConfig` flow), FP8 FlashAttention-3 kernels (Hopper GPUs), an FSDP float8 helper |
+| torchdata | 21 | 15 | 71% | `Cycler`, `Filter`, `Header`: on the docs site, which is built from main, but not in 0.11.0 |
+| torchcodec | 56 | 53 | 95% | NVDEC cache and CUDA backend settings (GPU only) |
+| torchrec | 19 | 19 | 100% | |
+| torchrl | 954 | 229 | 24% | 229 trainer, hook and Hydra config classes, 160 environment wrappers for third-party simulators (Gym, Brax, DMControl, …) that are not installed, algorithm-specific losses and networks (Dreamer, Decision Transformer, distributional DQN), Ray and RPC collectors, weight-sync transports and the rendering package. torchrl/01 to 10 cover the core abstractions each of these builds on |
+| tensordict | 131 | 106 | 81% | Small utilities (`is_floating`, `from_tuple`, `merge_tensordicts`, …), legacy lazy-stacking switches, `CudaGraphModule` (CUDA), and the remote `TensorDictStore` |
+| executorch | 17 | 17 | 100% | |
+| captum | 78 | 77 | 99% | `RandomBaselineKernelShap` |
+
+Run `uv run --no-sync python tools/audit_api.py --gaps LIBRARY` for any of them.
 
 # Excluded: deprecated or legacy APIs
 

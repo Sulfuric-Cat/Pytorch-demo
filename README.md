@@ -76,28 +76,30 @@ Triton has no Windows wheels, so compiled GPU kernels (`torch.compile` on CUDA) 
 
 ## Launch the GUI
 
+Every command in this README uses `uv run --no-sync`. A plain `uv run` first syncs the environment as if no extras were chosen, so it undoes what `uv sync --extra cpu` set up: for example, it replaces the CPU build of torch with the default one from PyPI.
+
 Serve the whole folder and start from the home page, which links to every topic and shows the coverage table:
 
 ```bash
-uv run marimo run notebooks
+uv run --no-sync marimo run notebooks
 ```
 
 To study with the notebook cells visible and editable:
 
 ```bash
-uv run marimo edit notebooks
+uv run --no-sync marimo edit notebooks
 ```
 
 To open a single topic:
 
 ```bash
-uv run marimo edit notebooks/core/01_tensor_creation.py
+uv run --no-sync marimo edit notebooks/core/01_tensor_creation.py
 ```
 
 Training topics log to TensorBoard under `runs/`:
 
 ```bash
-uv run tensorboard --logdir runs
+uv run --no-sync tensorboard --logdir runs
 ```
 
 ## Run it in Google Colab
@@ -224,19 +226,19 @@ The same table is searchable on the home page of the GUI. The tests keep the fil
 ## Tests and tooling
 
 ```bash
-uv run pytest -ra
+uv run --no-sync pytest -ra
 ```
 
 ```bash
-uv run ruff check
+uv run --no-sync ruff check
 ```
 
 ```bash
-uv run ruff format
+uv run --no-sync ruff format
 ```
 
 ```bash
-uv run python tools/audit_api.py --gaps torch
+uv run --no-sync python tools/audit_api.py --gaps torch
 ```
 
 `pytest -ra` lists each skipped demo with the reason it cannot run on your machine.

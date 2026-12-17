@@ -1,7 +1,10 @@
 import marimo
 
 __generated_with = "0.26.1"
-app = marimo.App(width="full", app_title="torchao/02 · Quantization-aware training")
+app = marimo.App(
+    width="full",
+    app_title="torchao/02 · Quantization-aware training",
+)
 
 
 @app.cell

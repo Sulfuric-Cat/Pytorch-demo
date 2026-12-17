@@ -1,7 +1,10 @@
 import marimo
 
 __generated_with = "0.26.1"
-app = marimo.App(width="full", app_title="torchao/01 · Post-training quantization with `quantize_`")
+app = marimo.App(
+    width="full",
+    app_title="torchao/01 · Post-training quantization with `quantize_`",
+)
 
 
 @app.cell
@@ -202,7 +205,7 @@ def _(gui, mo, topic):
 
 
 @app.cell
-def _(gui, mo, topic):
+def _(gui, mo):
     compile_config = mo.ui.dropdown(
         [
             "Int8WeightOnlyConfig",

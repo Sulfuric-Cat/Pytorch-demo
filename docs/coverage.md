@@ -135,17 +135,17 @@ IDs are stable. A topic's module is `src/torch_tour/<group>/tNN_<name>.py` and i
 | torchaudio/06 | Pipelines and datasets | `t06_pipelines_datasets` | `audio`; download toggle | done |
 | torchdata/01 | torchdata.nodes | `t01_nodes` | `data` | done |
 | torchdata/02 | StatefulDataLoader | `t02_stateful_dataloader` | `data` | done |
-| torchao/01 | Post-training quantization with `quantize_` | `t01_quantize` | `ao` | planned |
-| torchao/02 | Quantization-aware training | `t02_qat` | `ao` | planned |
-| torchao/03 | Sparsity | `t03_sparsity` | `ao` | planned |
-| torchao/04 | PT2E graph quantization | `t04_pt2e` | `ao` | planned |
-| torchao/05 | Float8 training | `t05_float8` | `ao`; recent CUDA GPU for the speed-up | planned |
-| torchao/06 | Prototype features | `t06_prototype` | `ao` | planned |
-| executorch/01 | Export, edge dialect and the `.pte` file | `t01_export` | `executorch` | planned |
-| executorch/02 | Backends and delegation | `t02_backends` | `executorch` | planned |
-| executorch/03 | Python runtime | `t03_runtime` | `executorch` | planned |
-| executorch/04 | Quantization for edge devices | `t04_quantization` | `executorch`, `ao` | planned |
-| executorch/05 | Developer tools | `t05_devtools` | `executorch` | planned |
+| torchao/01 | Post-training quantization with `quantize_` | `t01_quantize` | `ao` | done |
+| torchao/02 | Quantization-aware training | `t02_qat` | `ao` | done |
+| torchao/03 | Sparsity | `t03_sparsity` | `ao` | done |
+| torchao/04 | PT2E graph quantization | `t04_pt2e` | `ao` | done |
+| torchao/05 | Float8 training | `t05_float8` | `ao`; recent CUDA GPU for the speed-up | done |
+| torchao/06 | Prototype features | `t06_prototype` | `ao` | done |
+| executorch/01 | Export, edge dialect and the `.pte` file | `t01_export` | `executorch` | done |
+| executorch/02 | Backends and delegation | `t02_backends` | `executorch` | done |
+| executorch/03 | Python runtime | `t03_runtime` | `executorch` | done |
+| executorch/04 | Quantization for edge devices | `t04_quantization` | `executorch`, `ao` | done |
+| executorch/05 | Developer tools | `t05_devtools` | `executorch` | done |
 | captum/01 | Gradient-based attribution | `t01_gradient_attribution` | `captum` | done |
 | captum/02 | Perturbation-based attribution | `t02_perturbation` | `captum` | done |
 | captum/03 | NoiseTunnel, baselines and visualization | `t03_noise_visualization` | `captum` | done |

@@ -26,6 +26,7 @@ from torch_tour import data
 from torch_tour.ecosystem.torchao.t01_quantize import (
     accuracy,
     import_quietly,
+    single_thread,
     sqnr_db,
     test_set,
     trained_classifier,
@@ -127,7 +128,7 @@ def fake_quantization(bits: int = 4, group_size: int = 8) -> dict[str, Any]:
             "isinstance(quantizer, FakeQuantizerBase)": isinstance(
                 quantizer, qat.FakeQuantizerBase
             ),
-            "values with zero gradient (clipped)": int((ramp.grad == 0).sum()),
+            "values with zero gradient (top of the grid)": int((ramp.grad == 0).sum()),
         },
     }
 
@@ -193,7 +194,8 @@ def prepare_and_convert(bits: int = 4) -> dict[str, Any]:
     }
     support = []
     for name, config in bases.items():
-        trial = trained_classifier()
+        # A one-layer stand-in: the question is only whether the config is accepted.
+        trial = nn.Sequential(nn.Linear(64, 64))
         row = {"base config": name}
         for step in (qat.QATStep.PREPARE, qat.QATStep.CONVERT):
             try:
@@ -354,31 +356,34 @@ def ptq_versus_qat(
     start = time.perf_counter()
     for step in range(1, steps + 1):
         idx = torch.randint(0, len(x), (128,), generator=generator)
-        model.train()
-        loss = nn.functional.cross_entropy(model(x[idx]), y[idx])
-        optimizer.zero_grad()
-        loss.backward()
-        norm = grad_norm(model.parameters())
-        optimizer.step()
-        control_loss = nn.functional.cross_entropy(control(x[idx]), y[idx])
-        control_opt.zero_grad()
-        control_loss.backward()
-        control_opt.step()
-        model.eval()
-        metrics = {
-            # With fake quantization on, evaluation already shows the accuracy
-            # the converted model will have.
-            "QAT (fake-quant) accuracy": accuracy(model, x_test, y_test),
-            "PTQ accuracy": ptq_acc,
-            "float accuracy": float_acc,
-        }
-        if step == steps:
-            # The control is quantized with the same config, after the same
-            # amount of float training.
-            aoq.quantize_(control, base)
-            aoq.quantize_(model, qat.QATConfig(base, step="convert"))
-            metrics["QAT converted accuracy"] = accuracy(model, x_test, y_test)
-            metrics["float fine-tune, then PTQ"] = accuracy(control, x_test, y_test)
+        # One thread for the small matmuls (see single_thread); the block
+        # ends before the yield, so the notebook never runs with it set.
+        with single_thread():
+            model.train()
+            loss = nn.functional.cross_entropy(model(x[idx]), y[idx])
+            optimizer.zero_grad()
+            loss.backward()
+            norm = grad_norm(model.parameters())
+            optimizer.step()
+            control_loss = nn.functional.cross_entropy(control(x[idx]), y[idx])
+            control_opt.zero_grad()
+            control_loss.backward()
+            control_opt.step()
+            model.eval()
+            metrics = {
+                # With fake quantization on, evaluation already shows the accuracy
+                # the converted model will have.
+                "QAT (fake-quant) accuracy": accuracy(model, x_test, y_test),
+                "PTQ accuracy": ptq_acc,
+                "float accuracy": float_acc,
+            }
+            if step == steps:
+                # The control is quantized with the same config, after the same
+                # amount of float training.
+                aoq.quantize_(control, base)
+                aoq.quantize_(model, qat.QATConfig(base, step="convert"))
+                metrics["QAT converted accuracy"] = accuracy(model, x_test, y_test)
+                metrics["float fine-tune, then PTQ"] = accuracy(control, x_test, y_test)
         if writer is not None:
             writer.add_scalar("qat/loss", loss.item(), step)
             for name, value in metrics.items():

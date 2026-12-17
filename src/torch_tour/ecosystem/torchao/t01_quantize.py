@@ -142,6 +142,21 @@ class DigitNet(nn.Module):
         return self.head(torch.relu(self.fc2(h)))
 
 
+@contextlib.contextmanager
+def single_thread() -> Iterator[None]:
+    """Run a block with one intra-op thread, then restore the previous count.
+
+    Matmuls as small as this classifier's gain nothing from several threads,
+    and on a busy machine the threads spend their time waiting for each other.
+    """
+    threads = torch.get_num_threads()
+    torch.set_num_threads(1)
+    try:
+        yield
+    finally:
+        torch.set_num_threads(threads)
+
+
 @functools.cache
 def _trained_state(steps: int = 300) -> dict[str, torch.Tensor]:
     """Train DigitNet once and keep its weights (the cache is per process)."""
@@ -153,19 +168,13 @@ def _trained_state(steps: int = 300) -> dict[str, torch.Tensor]:
         torch.manual_seed(0)
         model = DigitNet()
     optimizer = torch.optim.Adam(model.parameters(), lr=2e-3)
-    # Matmuls this small gain nothing from several threads, and on a busy
-    # machine the threads wait for each other; one thread keeps this fast.
-    threads = torch.get_num_threads()
-    torch.set_num_threads(1)
-    try:
+    with single_thread():
         for _ in range(steps):
             idx = torch.randint(0, len(x), (128,), generator=generator)
             loss = nn.functional.cross_entropy(model(x[idx]), y[idx])
             optimizer.zero_grad()
             loss.backward()
             optimizer.step()
-    finally:
-        torch.set_num_threads(threads)
     return {k: v.detach().clone() for k, v in model.state_dict().items()}
 
 
@@ -715,6 +724,7 @@ __all__ = [
     "accuracy",
     "import_quietly",
     "median_ms",
+    "single_thread",
     "sqnr_db",
     "state_dict_bytes",
     "test_set",

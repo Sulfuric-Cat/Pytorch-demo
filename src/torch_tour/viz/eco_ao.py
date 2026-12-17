@@ -18,8 +18,16 @@ from torch_tour.viz.common import PALETTE, new_figure, to_numpy
 
 __all__ = [
     "accuracy_race",
+    "delegation_mermaid",
     "error_maps",
+    "event_timeline",
+    "memory_timeline",
+    "number_lines",
+    "observer_ranges",
+    "per_row_lines",
+    "pruning_masks",
     "scorecard",
+    "sparsity_curves",
     "staircase",
     "tensor_panels",
 ]
@@ -225,7 +233,290 @@ def accuracy_race(
     ax.set_ylabel(ylabel)
     ax.grid(alpha=0.25)
     ax.spines[["top", "right"]].set_visible(False)
-    ax.legend(frameon=False, fontsize=8, loc="lower right")
+    ax.legend(frameon=False, fontsize=8, loc="center right")
     if title:
         ax.set_title(title, fontsize=10)
+    return fig
+
+
+def pruning_masks(
+    channel_norms: torch.Tensor, masks: Mapping[str, torch.Tensor], loud: int = 0
+) -> Figure:
+    """Input-channel activity above two keep/prune masks of the same layer.
+
+    Columns are input channels, so a column of the masks lines up with its bar:
+    a method that respects activity keeps whole columns under tall bars.
+    """
+    fig = new_figure(6.4, 1.4 + 1.6 * len(masks))
+    axes = fig.subplots(len(masks) + 1, 1, sharex=True, height_ratios=(1.2, *([2] * len(masks))))
+    norms = to_numpy(channel_norms)
+    colors = [PALETTE[3] if i < loud else PALETTE[0] for i in range(len(norms))]
+    axes[0].bar(range(len(norms)), norms, color=colors, width=0.8)
+    # Log scale: the loud channels would otherwise flatten all the others.
+    axes[0].set_yscale("log")
+    axes[0].set_ylabel("‖x‖² per\ninput channel", fontsize=7)
+    axes[0].spines[["top", "right"]].set_visible(False)
+    from matplotlib.colors import ListedColormap
+
+    cmap = ListedColormap(["#FFFFFF", PALETTE[0]])
+    for ax, (name, mask) in zip(axes[1:], masks.items(), strict=True):
+        m = to_numpy(mask)
+        ax.imshow(m, cmap=cmap, vmin=0, vmax=1, aspect="auto", interpolation="nearest")
+        ax.set_ylabel("output", fontsize=7)
+        ax.set_title(f"{name}: blue = kept ({float(mask.mean()):.0%})", fontsize=8)
+        ax.set_yticks([])
+    axes[-1].set_xlabel("input channel")
+    return fig
+
+
+def sparsity_curves(
+    levels: Sequence[float],
+    curves: Mapping[str, Sequence[float]],
+    points: Mapping[str, float] | None = None,
+    ylabel: str = "test accuracy",
+) -> Figure:
+    """Accuracy against the fraction of zeroed weights, with 2:4 results as markers at 50%."""
+    fig = new_figure(6.0, 3.6)
+    ax = fig.subplots()
+    for i, (name, values) in enumerate(curves.items()):
+        ax.plot(list(levels), list(values), marker="o", color=PALETTE[i], label=name)
+    markers = ("s", "D", "^", "v")
+    for j, (name, value) in enumerate((points or {}).items()):
+        ax.scatter(
+            [0.5],
+            [value],
+            marker=markers[j % len(markers)],
+            s=60,
+            zorder=3,
+            color=PALETTE[(len(curves) + j) % len(PALETTE)],
+            label=name,
+        )
+    ax.set_xlabel("fraction of weights set to zero")
+    ax.set_ylabel(ylabel)
+    ax.grid(alpha=0.25)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, fontsize=8, loc="lower left")
+    return fig
+
+
+def observer_ranges(
+    values: torch.Tensor, ranges: Mapping[str, tuple[float, float]], bins: int = 80
+) -> Figure:
+    """A histogram of the observed values with each observer's representable range.
+
+    The log-scaled count axis keeps the few outliers visible next to the bulk.
+    """
+    fig = new_figure(6.4, 3.4)
+    ax = fig.subplots()
+    ax.hist(to_numpy(values), bins=bins, color=PALETTE[7], alpha=0.6)
+    ax.set_yscale("log")
+    styles = ("-", "--", ":", "-.")
+    for i, (name, (_low, high)) in enumerate(ranges.items()):
+        ax.axvline(
+            high,
+            color=PALETTE[i],
+            linestyle=styles[i % 4],
+            linewidth=1.5,
+            label=f"{name}: up to {high:.3g}",
+        )
+    ax.set_xlabel("activation value")
+    ax.set_ylabel("count (log)")
+    ax.legend(frameon=False, fontsize=7)
+    ax.spines[["top", "right"]].set_visible(False)
+    return fig
+
+
+def number_lines(
+    values: Mapping[str, torch.Tensor], marks: Mapping[str, float] | None = None
+) -> Figure:
+    """Every positive representable value of a few formats on a log axis.
+
+    Dense ticks mean fine precision; where a row ends is the format's range.
+    """
+    fig = new_figure(6.6, 0.8 + 0.6 * len(values))
+    ax = fig.subplots()
+    for i, v in enumerate(values.values()):
+        positive = v[(v > 0) & v.isfinite()]
+        ax.scatter(
+            to_numpy(positive),
+            [i] * len(positive),
+            marker="|",
+            s=120,
+            color=PALETTE[i % len(PALETTE)],
+        )
+    for name, x in (marks or {}).items():
+        ax.axvline(x, color=PALETTE[7], linestyle=":", linewidth=1)
+        ax.text(x, len(values) - 0.45, name, fontsize=7, rotation=90, va="top", ha="right")
+    ax.set_xscale("log")
+    ax.set_yticks(range(len(values)), list(values), fontsize=8)
+    ax.set_ylim(-0.6, len(values) - 0.4)
+    ax.set_xlabel("positive representable values (log scale)")
+    ax.spines[["top", "right"]].set_visible(False)
+    return fig
+
+
+def per_row_lines(
+    x: Sequence[float],
+    series: Mapping[str, Sequence[float]],
+    xlabel: str,
+    ylabel: str,
+    logx: bool = True,
+) -> Figure:
+    """A few series over a shared x axis, with markers (one point per row of a tensor)."""
+    fig = new_figure(6.0, 3.4)
+    ax = fig.subplots()
+    for i, (name, ys) in enumerate(series.items()):
+        ax.plot(list(x), list(ys), marker="o", color=PALETTE[i], label=name)
+    if logx:
+        ax.set_xscale("log")
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
+    ax.grid(alpha=0.25)
+    ax.legend(frameon=False, fontsize=8)
+    ax.spines[["top", "right"]].set_visible(False)
+    return fig
+
+
+def memory_timeline(
+    tensors: Sequence[Mapping[str, Any]], arena: int | None = None, title: str = ""
+) -> Figure:
+    """Planned tensors as boxes: x is the instruction range a tensor is alive, y its bytes.
+
+    Two boxes may share rows of the arena only if they never overlap in time,
+    which is exactly what a memory planner has to guarantee.
+    """
+    from matplotlib.patches import Rectangle
+
+    fig = new_figure(6.8, 3.8)
+    ax = fig.subplots()
+    top = 0
+    for i, t in enumerate(tensors):
+        start, end = t["first use"], t["last use"]
+        color = PALETTE[i % len(PALETTE)]
+        ax.add_patch(
+            Rectangle(
+                (start, t["offset"]),
+                max(end - start, 0.6),
+                t["bytes"],
+                facecolor=color,
+                edgecolor="#333333",
+                alpha=0.75,
+                linewidth=0.6,
+            )
+        )
+        if t["bytes"] >= (arena or 1) * 0.04:
+            ax.text(
+                start + 0.2, t["offset"] + t["bytes"] / 2, t["tensor"], fontsize=6.5, va="center"
+            )
+        top = max(top, t["offset"] + t["bytes"])
+        ax.set_xlim(right=max(ax.get_xlim()[1], end + 1))
+    limit = max(arena or 0, top)
+    ax.set_ylim(0, limit * 1.05)
+    if arena:
+        ax.axhline(arena, color=PALETTE[3], linestyle="--", linewidth=1)
+        ax.text(
+            ax.get_xlim()[1],
+            arena,
+            f" arena {arena} B",
+            color=PALETTE[3],
+            fontsize=7,
+            va="bottom",
+            ha="right",
+        )
+    ax.set_xlim(left=min((t["first use"] for t in tensors), default=0) - 0.5)
+    ax.set_xlabel("instruction (lifetime)")
+    ax.set_ylabel("offset in the arena (bytes)")
+    ax.spines[["top", "right"]].set_visible(False)
+    if title:
+        ax.set_title(title, fontsize=10)
+    return fig
+
+
+def delegation_mermaid(
+    rows: Sequence[Mapping[str, Any]], delegates: Mapping[str, Mapping[str, Any]]
+) -> str:
+    """A lowered graph as mermaid text, each delegate drawn as a box of its original ops.
+
+    `rows` are the nodes of the lowered graph (name, op, target, inputs);
+    `delegates` maps a lowered module's name to its backend_id and the list
+    of operators it replaced. Portable operators stay plain boxes.
+    """
+
+    def label(text: Any) -> str:
+        return str(text).replace('"', "'").replace("<", "‹").replace(">", "›")
+
+    by_name = {row["name"]: row for row in rows}
+    alias: dict[str, str] = {}
+    for row in rows:
+        target = str(row.get("target", ""))
+        if "executorch_call_delegate" in target:
+            module = next((i for i in row["inputs"] if i in delegates), None)
+            if module:
+                alias[row["name"]] = f"D_{module}"
+        elif target.endswith("getitem") and row["inputs"]:
+            alias[row["name"]] = alias.get(row["inputs"][0], row["inputs"][0])
+    lines = ["flowchart LR"]
+    ids = {}
+    for i, row in enumerate(rows):
+        name = row["name"]
+        if name in alias or name in delegates or row["op"] == "get_attr":
+            continue
+        ids[name] = f"n{i}"
+        text = name if row["op"] in ("placeholder", "output") else str(row.get("target", name))
+        shape = ('(["', '"])') if row["op"] in ("placeholder", "output") else ('["', '"]')
+        lines.append(f"    n{i}{shape[0]}{label(text)}{shape[1]}")
+    for module, info in delegates.items():
+        lines.append(f'    subgraph D_{module}["{label(info["backend_id"])} · {module}"]')
+        ops = info.get("original operators", [])
+        for j, op in enumerate(ops):
+            lines.append(f'        D_{module}_{j}["{label(op)}"]')
+        for j in range(len(ops) - 1):
+            lines.append(f"        D_{module}_{j} --> D_{module}_{j + 1}")
+        lines.append("    end")
+        lines.append(f"    style D_{module} fill:{PALETTE[1]}33,stroke:{PALETTE[1]}")
+    edges = set()
+    for row in rows:
+        target_id = ids.get(row["name"]) or (
+            alias.get(row["name"]) if "executorch_call_delegate" in str(row.get("target")) else None
+        )
+        if target_id is None:
+            continue
+        for source in row["inputs"]:
+            if source in delegates or by_name.get(source, {}).get("op") == "get_attr":
+                continue
+            source_id = ids.get(source) or alias.get(source)
+            if source_id and source_id != target_id and (source_id, target_id) not in edges:
+                edges.add((source_id, target_id))
+                lines.append(f"    {source_id} --> {target_id}")
+    return "\n".join(lines)
+
+
+def event_timeline(events: Sequence[Mapping[str, Any]], time_unit_ns: float = 1.0) -> Figure:
+    """Profiled events as a Gantt chart: one row per event, one bar per run.
+
+    `events` hold `event`, `run`, `start` (raw timestamp) and `ms` (duration).
+    Each run is shifted so that its first event starts at zero, so the runs
+    overlay and their variation is visible.
+    """
+    names = list(dict.fromkeys(e["event"] for e in events))
+    runs = sorted({e["run"] for e in events})
+    first = {r: min(e["start"] for e in events if e["run"] == r) for r in runs}
+    fig = new_figure(6.8, 0.9 + 0.38 * len(names))
+    ax = fig.subplots()
+    height = 0.8 / max(len(runs), 1)
+    for e in events:
+        row = names.index(e["event"])
+        offset = (e["start"] - first[e["run"]]) * time_unit_ns / 1e6
+        y = row + (runs.index(e["run"]) - (len(runs) - 1) / 2) * height
+        ax.barh(
+            y,
+            e["ms"],
+            left=offset,
+            height=height * 0.9,
+            color=PALETTE[runs.index(e["run"]) % len(PALETTE)],
+        )
+    ax.set_yticks(range(len(names)), names, fontsize=7)
+    ax.invert_yaxis()
+    ax.set_xlabel("ms since the start of the run (one color per run)")
+    ax.spines[["top", "right"]].set_visible(False)
     return fig

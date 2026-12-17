@@ -20,9 +20,9 @@ def test_fake_quantization_stays_float_and_passes_gradients():
     assert facts["config.group_size"] == 8 and facts["config.is_symmetric"]
     grad = out["gradient"]
     # Straight-through: each gradient is 1 (up to rounding) or 0.
-    assert torch.all((grad - 1).abs() < 1e-6 | (grad == 0))
+    assert torch.all(((grad - 1).abs() < 1e-6) | (grad == 0))
     assert (grad > 0.5).sum() > (grad == 0).sum()
-    assert facts["values with zero gradient (clipped)"] == int((grad == 0).sum())
+    assert facts["values with zero gradient (top of the grid)"] == int((grad == 0).sum())
     # The rounding error is bounded by half a step of the coarsest group.
     assert (out["int fake-quantized"] - out["x"]).abs().max() < 0.1
 
@@ -51,7 +51,7 @@ def test_custom_configs_cover_embeddings_and_learnable_scales():
 
 
 def test_qat_beats_ptq_at_two_bits():
-    records = list(topic.ptq_versus_qat(bits=2, steps=60))
+    records = list(topic.ptq_versus_qat(bits=2, steps=40))
     final = records[-1].metrics
     assert final["QAT converted accuracy"] > final["PTQ accuracy"] + 0.02
     assert final["QAT converted accuracy"] > final["float fine-tune, then PTQ"]

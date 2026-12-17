@@ -27,4 +27,5 @@ jobs:
       - run: uv run ruff check
       - run: uv run ruff format --check
       # -ra prints the reason for every skipped demo (missing compiler, FFmpeg, Linux-only library).
-      - run: uv run pytest -ra
+      # -v names each test as it starts, so a test that kills the process is identifiable.
+      - run: uv run pytest -ra -v

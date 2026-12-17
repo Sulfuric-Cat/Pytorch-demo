@@ -954,6 +954,33 @@ def validate_args() -> dict[str, Any]:
     off saves that time but turns mistakes into silent NaNs or wrong numbers.
     """
     out: dict[str, Any] = {}
+    # The default is process-wide and other libraries change it: importing
+    # torchrl switches it off, because its own distributions fail the checks.
+    # So record what it was, switch it on for this demo, and put it back after.
+    was_on = _validation_is_on()
+    out["validation on when the demo started"] = was_on
+    D.Distribution.set_default_validate_args(True)
+    try:
+        out.update(_validation_cases())
+    finally:
+        D.Distribution.set_default_validate_args(was_on)
+    out["default restored"] = _validation_is_on() == was_on
+    return out
+
+
+def _validation_is_on() -> bool:
+    """Whether the process-wide default validates, found by trying it: torch has
+    a setter for the default but no public getter."""
+    try:
+        D.Normal(0.0, -1.0)
+    except ValueError:
+        return True
+    return False
+
+
+def _validation_cases() -> dict[str, Any]:
+    """The cases of validate_args, run while the default is on."""
+    out: dict[str, Any] = {}
     try:
         D.Normal(0.0, -1.0)
     except ValueError as err:
@@ -976,17 +1003,8 @@ def validate_args() -> dict[str, Any]:
 
     # Process-wide default, e.g. to switch all checks off for a production run.
     # (Running Python with -O switches it off too.)
-    try:
-        D.Distribution.set_default_validate_args(False)
-        out["after set_default_validate_args(False): Normal(0, -1)"] = repr(D.Normal(0.0, -1.0))
-    finally:
-        # Global switch: restore it so that later demos keep their checks.
-        D.Distribution.set_default_validate_args(True)
-    try:
-        D.Normal(0.0, -1.0)
-        out["default restored"] = False
-    except ValueError:
-        out["default restored"] = True
+    D.Distribution.set_default_validate_args(False)
+    out["after set_default_validate_args(False): Normal(0, -1)"] = repr(D.Normal(0.0, -1.0))
     return out
 
 

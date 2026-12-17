@@ -10,15 +10,19 @@ from torch_tour import gui
 from torch_tour.core import t37_aotinductor as topic
 from torch_tour.env import Capability, Unavailable, capability
 
-needs_compiler = pytest.mark.skipif(not capability("compiler").ok, reason="needs a C++ compiler")
+# "inductor" builds a tiny function, so it also catches a compiler that is on
+# PATH but cannot build for torch (clang-cl without MSVC on Windows runners).
+needs_compiler = pytest.mark.skipif(
+    not capability("inductor").ok, reason="needs a working inductor C++ backend"
+)
 
 
 def test_compiling_demos_are_guarded(monkeypatch):
     compiling = [topic.compile_and_load, topic.fresh_process, topic.swap_weights, topic.latency]
-    assert all(fn.__demo__.requires == ("compiler",) for fn in compiling)
+    assert all(fn.__demo__.requires == ("inductor",) for fn in compiling)
     # Pretend the compiler is missing: the GUI gets a reason instead of a crash.
     monkeypatch.setattr(
-        "torch_tour.gui.missing", lambda *names: Capability("compiler", False, "no compiler")
+        "torch_tour.gui.missing", lambda *names: Capability("inductor", False, "no compiler")
     )
     assert isinstance(gui.run(topic.compile_and_load), Unavailable)
 

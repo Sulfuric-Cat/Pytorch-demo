@@ -142,7 +142,9 @@ def test_node_hooks_edges_and_callbacks():
     assert log[1].endswith("None]")
     assert log[-1] == "queue_callback: backward finished"
     assert torch.equal(out["gradient at the edge (dloss/db = a)"], torch.tensor([1.0, 2.0]))
-    assert out["nodes seen by node_creation_hook"] == [
+    # MSVC's demangled C++ names carry a "struct " prefix.
+    seen = [name.removeprefix("struct ") for name in out["nodes seen by node_creation_hook"]]
+    assert seen == [
         "torch::autograd::AccumulateGrad",
         "MulBackward0",
         "ExpBackward0",

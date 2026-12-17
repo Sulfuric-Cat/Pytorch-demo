@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
+import sys
 
 import pytest
 import torch
+from torch.distributions import Distribution
 
 # Must be set before matplotlib is first imported anywhere.
 os.environ.setdefault("MPLBACKEND", "Agg")
@@ -19,6 +21,8 @@ def _isolate_torch_state(tmp_path, monkeypatch):
     monkeypatch.setenv("TORCH_TOUR_RUNS", str(tmp_path / "runs"))
     dtype = torch.get_default_dtype()
     threads = torch.get_num_threads()
+    # Private, but torch has no public getter; importing torchrl changes it.
+    validate = Distribution._validate_args
     torch.manual_seed(0)
     yield
     leaked = []
@@ -31,5 +35,17 @@ def _isolate_torch_state(tmp_path, monkeypatch):
     if torch.tensor(1.0).device.type != "cpu":
         leaked.append("default device left on an accelerator")
         torch.set_default_device("cpu")
+    if Distribution._validate_args != validate:
+        leaked.append(f"distribution validation default left at {Distribution._validate_args}")
+        Distribution.set_default_validate_args(validate)
     if leaked:
         pytest.fail("global torch state leaked: " + "; ".join(leaked))
+
+
+def pytest_runtest_logreport(report):
+    """In CI, print each failure as soon as it happens. pytest prints tracebacks
+    only at the end, so a test that kills the whole process (a crashed worker on
+    Windows, say) would otherwise hide every failure before it."""
+    if os.environ.get("CI") and report.failed:
+        print(f"\n--- FAILED {report.nodeid} ({report.when}) ---", file=sys.stderr)
+        print(report.longreprtext, file=sys.stderr, flush=True)

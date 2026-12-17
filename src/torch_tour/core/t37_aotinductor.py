@@ -117,7 +117,7 @@ def _entries(path: str) -> list[dict[str, Any]]:
     return rows
 
 
-@demo("Compile, package and load", slow=True, requires=("compiler",))
+@demo("Compile, package and load", slow=True, requires=("inductor",))
 def compile_and_load(hidden: int = 16, batch: int = 3) -> dict[str, Any]:
     """Export an MLP with a dynamic batch, compile it to a .pt2 and run the package."""
     device = _device()
@@ -184,7 +184,7 @@ torch.save(results, inputs + ".out")
 """
 
 
-@demo("A fresh process, and checking inputs at run time", slow=True, requires=("compiler",))
+@demo("A fresh process, and checking inputs at run time", slow=True, requires=("inductor",))
 def fresh_process(low: int = 1, high: int = 64) -> dict[str, Any]:
     """Load the package in a new Python process, with and without input checks.
 
@@ -247,7 +247,7 @@ def fresh_process(low: int = 1, high: int = 64) -> dict[str, Any]:
     }
 
 
-@demo("inductor_configs: which weights can be swapped later", slow=True, requires=("compiler",))
+@demo("inductor_configs: which weights can be swapped later", slow=True, requires=("inductor",))
 def swap_weights(keep_constants: bool = True) -> dict[str, Any]:
     """Compile once, then load the weights of a second model into the compiled package.
 
@@ -310,7 +310,7 @@ def _best_ms(fn: Any, x: torch.Tensor, repeats: int) -> float:
 @demo(
     "Latency: eager, AOTInductor and torch.compile",
     slow=True,
-    requires=("compiler",),
+    requires=("inductor",),
     fast={"repeats": 5},
 )
 def latency(

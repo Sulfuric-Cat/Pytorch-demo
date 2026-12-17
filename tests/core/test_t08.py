@@ -203,15 +203,24 @@ def test_mixture_density():
     assert out["samples"].mean().item() == pytest.approx(0.4, abs=0.06)
 
 
-def test_validate_args_catches_errors_and_default_is_restored():
-    out = topic.validate_args()
-    assert out["Normal(0, -1)"].startswith("ValueError: Expected parameter scale")
-    assert out["Beta(2, 2).log_prob(1.5)"].startswith("ValueError: Expected value argument")
-    assert out["Normal(0, -1, validate_args=False).log_prob(0)"].isnan()
-    assert out["Exponential(1, validate_args=False).log_prob(-2)"] == 2.0
-    assert out["default restored"] is True
-    with pytest.raises(ValueError, match="scale"):
-        D.Normal(0.0, -1.0)
+@pytest.mark.parametrize("start", [True, False])
+def test_validate_args_catches_errors_and_default_is_restored(start):
+    # Importing torchrl switches the default off, so the demo must work, and
+    # restore the default, whichever way it finds it.
+    previous = D.Distribution._validate_args
+    D.Distribution.set_default_validate_args(start)
+    try:
+        out = topic.validate_args()
+        assert out["validation on when the demo started"] is start
+        assert out["Normal(0, -1)"].startswith("ValueError: Expected parameter scale")
+        assert out["Beta(2, 2).log_prob(1.5)"].startswith("ValueError: Expected value argument")
+        assert out["Normal(0, -1, validate_args=False).log_prob(0)"].isnan()
+        assert out["Exponential(1, validate_args=False).log_prob(-2)"] == 2.0
+        assert "Normal(loc" in out["after set_default_validate_args(False): Normal(0, -1)"]
+        assert out["default restored"] is True
+        assert D.Distribution._validate_args is start
+    finally:
+        D.Distribution.set_default_validate_args(previous)
 
 
 def test_probs_and_logits():

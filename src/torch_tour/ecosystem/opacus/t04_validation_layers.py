@@ -27,7 +27,7 @@ from torch.utils.data import DataLoader, TensorDataset
 from torch_tour.ecosystem.opacus.t01_privacy_engine import (
     doc,
     mlp,
-    moons,
+    moon_splits,
     new_engine,
     one_thread,
     quiet,
@@ -320,7 +320,7 @@ def memory_manager(
     the last piece. Clipping still happens per example, noise is added once
     per logical batch, and the accountant counts logical steps only.
     """
-    d = moons(seed=seed)
+    d = moon_splits(seed=seed)
     model = mlp(seed)
     engine = new_engine("rdp")
     with quiet():

@@ -124,7 +124,22 @@ def demo(fn: Callable, output: Any, note: str = "") -> mo.Html:
     info = fn.__demo__  # type: ignore[attr-defined]
     rendered = unavailable(output) if isinstance(output, Unavailable) else output
     head = mo.md(f"## {info.title}" + (f"\n\n{note}" if note else ""))
-    return mo.vstack([head, side_by_side(code(fn), rendered)])
+    return mo.vstack([head, side_by_side(code(fn), rendered), standalone(fn)])
+
+
+def standalone(fn: Callable) -> mo.Html:
+    """The demo's copy-paste version from snippets/, folded away under the demo.
+
+    It is the same code with every helper it uses inlined, so it runs as a
+    script with only torch and the demo's libraries installed.
+    """
+    path = registry.snippet_file(fn)
+    if not path.exists():
+        return mo.md("")
+    text = path.read_text(encoding="utf-8")
+    where = path.relative_to(registry.SNIPPETS.parent).as_posix()
+    label = f"Standalone version: runs on its own (`{where}`)"
+    return mo.accordion({label: mo.md(f"```python\n{text}\n```")})
 
 
 def gated(button: Any, what: str = "this demo") -> None:

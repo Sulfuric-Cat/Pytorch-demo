@@ -18,14 +18,17 @@ Demos are plain functions that return data. Nothing in here imports marimo.
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import inspect
 import json
 import pkgutil
 import re
+import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from functools import cache
 from importlib import resources
+from pathlib import Path
 from types import ModuleType
 from typing import Any
 
@@ -193,6 +196,29 @@ def all_topics() -> tuple[TopicEntry, ...]:
     return tuple(
         sorted(entries, key=lambda e: (e.topic.group != "core", e.topic.group, e.topic.number))
     )
+
+
+# Standalone copies of the demos, written by tools/snippets.py. They live in the
+# repository next to src/, so an installed wheel without the checkout has none.
+SNIPPETS = Path(__file__).resolve().parents[2] / "snippets"
+
+
+def snippet_stem(name: str) -> str:
+    """File name (without .py) of a demo's standalone copy.
+
+    `python profile.py` puts the script's folder first on sys.path, so a file
+    named like an importable module (the standard library's `profile`) would
+    shadow it. Such names get a `_demo` suffix.
+    """
+    if name in sys.stdlib_module_names or importlib.util.find_spec(name) is not None:
+        return f"{name}_demo"
+    return name
+
+
+def snippet_file(fn: Callable) -> Path:
+    """Where the standalone copy of a demo is (it may not exist)."""
+    entry = next(e for e in all_topics() if e.module_name == fn.__module__)
+    return SNIPPETS / entry.notebook.removesuffix(".py") / f"{snippet_stem(fn.__name__)}.py"
 
 
 def get(topic_id: str) -> TopicEntry:

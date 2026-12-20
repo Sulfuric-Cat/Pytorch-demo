@@ -31,7 +31,7 @@ from torch_tour.ecosystem.opacus.t01_privacy_engine import (
     DELTA,
     doc,
     mlp,
-    moons,
+    moon_splits,
     new_engine,
     one_thread,
     quiet,
@@ -144,7 +144,7 @@ def ghost_clipping(
     the norms, then backpropagates again with each example's loss scaled by
     its clipping factor.
     """
-    d = moons(seed=seed)
+    d = moon_splits(seed=seed)
     x, y = d["x"][:batch], d["y"][:batch]
     rows, grads = [], {}
     with one_thread(), quiet():
@@ -216,7 +216,7 @@ def ghost_with_engine(epochs: int = 3, seed: int = 0) -> dict[str, Any]:
     instead of the plain loss function, otherwise the two-pass backward
     never runs. The rest of the loop is unchanged.
     """
-    d = moons(seed=seed)
+    d = moon_splits(seed=seed)
     engine = new_engine("rdp")
     model = mlp(seed)
     with quiet():
@@ -265,7 +265,7 @@ def dp_ddp_worker(
     from opacus.distributed import DifferentiallyPrivateDistributedDataParallel as DPDDP
 
     warnings.simplefilter("ignore", UserWarning)
-    d = moons(seed=seed)
+    d = moon_splits(seed=seed)
     # Different initial weights per rank, to show that DPDDP's constructor
     # broadcasts rank 0's parameters to everyone.
     model = mlp(seed + rank)

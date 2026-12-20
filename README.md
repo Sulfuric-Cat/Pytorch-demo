@@ -235,8 +235,10 @@ src/torch_tour/core/         one module per core topic: plain functions that ret
 src/torch_tour/ecosystem/    the same, one subpackage per library
 src/torch_tour/gui/          the only code that imports marimo
 notebooks/                   one thin notebook per topic, plus home.py
-tests/                       smoke tests for every demo and every notebook
+snippets/                    every demo as a standalone script (generated; see below)
+tests/                       smoke tests for every demo, notebook and snippet
 tools/audit_api.py           compares the topics with the official API inventories
+tools/snippets.py            writes snippets/ from the topic modules
 ```
 
 A topic module holds a `TOPIC` (title, the APIs it demonstrates with links to their docs, stability labels) and several `@demo` functions. A demo takes plain arguments and returns tensors, numbers or strings. The notebook calls it and renders the result beside the function's source. You can use the demos without the GUI:
@@ -246,6 +248,36 @@ from torch_tour.core import t01_tensor_creation as topic
 
 topic.promotion_matrix()["scalars"]
 ```
+
+## Copy-paste snippets
+
+A demo in `src/torch_tour` is written to be read beside its output: it calls helpers defined elsewhere in the project, so copying the function alone does not give you working code. For copying, every demo also exists as a standalone script under `snippets/`, in the same layout as `notebooks/`:
+
+```
+snippets/core/01_tensor_creation/dtype_table.py
+snippets/ecosystem/torchvision/01_transforms/color_gallery.py
+```
+
+Each file:
+
+- starts with its imports and contains the demo function plus every helper, class and constant it uses, with the original comments;
+- never imports `torch_tour`. It needs only torch and the libraries named in its docstring;
+- ends with `if __name__ == "__main__":`, which calls the demo with its default arguments and prints the result.
+
+Run one as a script, or copy the parts you need into your own code:
+
+```bash
+uv run --no-sync python snippets/core/01_tensor_creation/dtype_table.py
+```
+
+In the GUI, each demo has a **Standalone version** block under its output. It holds the same file and has a copy button.
+
+Things to know:
+
+- **Generated, not hand-written.** Edit the topic module, then run `uv run --no-sync python tools/snippets.py` to rewrite `snippets/`. The tests fail when `snippets/` is out of date, and they run every snippet in a process where `torch_tour` cannot be imported.
+- **Worker processes need a file.** Snippets that start processes (distributed training, `torch.multiprocessing`, RPC) must run as a script. Pasted into a notebook cell or a REPL, the workers cannot import the functions they are meant to run.
+- **Requirements are not always checked.** The GUI checks what a demo needs (a GPU, a C++ compiler, FFmpeg) before running it. A snippet may skip that check and fail with the library's own error instead.
+- **Defaults are GUI-sized.** The `__main__` block uses the demo's default arguments. Some of them train for a while; pass smaller values to try it quickly.
 
 ## Reading docs/coverage.md
 
@@ -278,6 +310,10 @@ uv run --no-sync ruff format
 
 ```bash
 uv run --no-sync python tools/audit_api.py --gaps torch
+```
+
+```bash
+uv run --no-sync python tools/snippets.py
 ```
 
 `pytest -ra` lists each skipped demo with the reason it cannot run on your machine.

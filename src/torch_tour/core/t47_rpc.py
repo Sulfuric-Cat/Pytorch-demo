@@ -469,10 +469,10 @@ def parameter_server(trainers: int = 2, steps: int = 30, lr: float = 0.1):
     _require_rpc()
     finals: dict[int, Any] = {}
     port = parallel.free_port()
-    stream = parallel.stream(
+    events = parallel.stream(
         parameter_server_worker, trainers + 1, (port, steps, lr), backend=None, timeout=_TIMEOUT
     )
-    for event in stream:
+    for event in events:
         if event.final:
             finals[event.rank] = event.value
         else:

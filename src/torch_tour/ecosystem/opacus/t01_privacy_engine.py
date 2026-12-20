@@ -134,7 +134,7 @@ def quiet() -> Iterator[None]:
         yield
 
 
-def moons(n_train: int = 1000, seed: int = 0) -> dict[str, torch.Tensor]:
+def moon_splits(n_train: int = 1000, seed: int = 0) -> dict[str, torch.Tensor]:
     """Two half moons with noise: train and validation sets."""
     x, y = data.moons(n_train, noise=0.15, seed=seed)
     x_val, y_val = data.moons(500, noise=0.15, seed=seed + 1000)
@@ -213,7 +213,7 @@ def train_private(
     accountant is fast enough for a live curve, the default "prv" one is
     tighter but slower.
     """
-    d = moons(seed=seed)
+    d = moon_splits(seed=seed)
     model = mlp(seed)
     optimizer = torch.optim.SGD(model.parameters(), lr=lr, momentum=0.5)
     engine = new_engine(accountant)
@@ -258,7 +258,7 @@ def _train(
     noise_multiplier: float | None, epochs: int, seed: int, accountant: str = "prv"
 ) -> dict[str, Any]:
     """Final accuracy and epsilon of one run; noise_multiplier=None is plain SGD."""
-    d = moons(seed=seed)
+    d = moon_splits(seed=seed)
     model = mlp(seed)
     optimizer = torch.optim.SGD(model.parameters(), lr=0.5, momentum=0.5)
     train_loader = loader(d["x"], d["y"], 25, seed)
@@ -326,7 +326,7 @@ def with_target_epsilon(
     for the planned number of steps (epochs x N / batch size at sample rate
     batch size / N). Training exactly that long then spends the budget.
     """
-    d = moons(seed=seed)
+    d = moon_splits(seed=seed)
     model = mlp(seed)
     optimizer = torch.optim.SGD(model.parameters(), lr=0.5, momentum=0.5)
     engine = new_engine()
@@ -372,7 +372,7 @@ def checkpoint_roundtrip(steps: int = 20, seed: int = 0) -> dict[str, Any]:
     silently restart epsilon at zero. load_checkpoint restores all three into
     freshly made-private objects.
     """
-    d = moons(seed=seed)
+    d = moon_splits(seed=seed)
 
     def private(model_seed: int) -> tuple[Any, Any, Any, Any]:
         engine = new_engine(accountant="rdp")

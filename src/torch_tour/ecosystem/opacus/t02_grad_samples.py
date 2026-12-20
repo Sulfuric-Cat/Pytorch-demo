@@ -24,7 +24,7 @@ from torch import nn
 from torch.func import functional_call, grad, vmap
 
 from torch_tour import data
-from torch_tour.ecosystem.opacus.t01_privacy_engine import doc, mlp, moons, one_thread, quiet
+from torch_tour.ecosystem.opacus.t01_privacy_engine import doc, mlp, moon_splits, one_thread, quiet
 from torch_tour.env import optional_import
 from torch_tour.registry import Api, Topic, demo
 
@@ -222,7 +222,7 @@ def dp_step(
        depends on who is in the batch.
     `pre_step` runs all of them; then the wrapped optimizer's step uses p.grad.
     """
-    d = moons(seed=seed)
+    d = moon_splits(seed=seed)
     x, y = d["x"][:batch], d["y"][:batch]
     model = opacus.GradSampleModule(mlp(seed))
     optimizer = optimizers.DPOptimizer(
@@ -280,7 +280,7 @@ def per_layer_clipping(
     what the noise is calibrated to. The thresholds here are equal shares
     of `max_grad_norm`.
     """
-    d = moons(seed=seed)
+    d = moon_splits(seed=seed)
     x, y = d["x"][:batch], d["y"][:batch]
     model = opacus.GradSampleModule(mlp(seed))
     names = [name for name, _ in module_utils.trainable_parameters(model)]
@@ -341,7 +341,7 @@ def adaptive_clipping(
     it leaks information too, which is why Opacus requires
     noise_multiplier < 2 x unclipped_num_std.
     """
-    d = moons(seed=seed)
+    d = moon_splits(seed=seed)
     model = opacus.GradSampleModule(mlp(seed))
     optimizer = optimizers.AdaClipDPOptimizer(
         torch.optim.SGD(model.parameters(), lr=0.2),

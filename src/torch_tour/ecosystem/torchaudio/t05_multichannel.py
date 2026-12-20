@@ -23,7 +23,7 @@ from typing import Any
 
 import torch
 
-from torch_tour.ecosystem.torchaudio.t02_features import voice
+from torch_tour.ecosystem.torchaudio.t02_features import RATE, voice
 from torch_tour.env import optional_import
 from torch_tour.registry import Api, Topic, demo
 
@@ -34,7 +34,6 @@ _M = "maintenance"
 _F = "torchaudio.functional"
 _T = "torchaudio.transforms"
 _DOCS = "https://docs.pytorch.org/audio/stable"
-RATE = 16000
 N_FFT, HOP = 512, 128
 
 TOPIC = Topic(
